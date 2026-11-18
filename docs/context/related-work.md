@@ -10,7 +10,7 @@
 | [Co-STORM](https://arxiv.org/abs/2408.15232) (EMNLP 2024) | Совместный поиск информации с человеком | WildSeek | Эксперты + модератор + mind map | | Модератор → Gap Critic; mind map → карта доказательств | |
 | [OmniThink](https://arxiv.org/abs/2501.09751) (2025) | Генерация длинных статей | | Итеративное расширение + рефлексия | | | |
 | [OpenScholar](https://arxiv.org/abs/2411.14199) (2024) | Синтез научной литературы | ScholarQABench | RAG + self-feedback | | ScholarQABench, метрики цитирования | |
-| [PaperQA2](https://arxiv.org/abs/2409.13740) (2024) | QA и обзоры по литературе, поиск противоречий | LitQA2 | Агент: поиск → сбор доказательств → ответ | | LitQA2 (abstention). Baseline B5 | |
+| [PaperQA2](https://arxiv.org/abs/2409.13740) (2024) | QA и обзоры по литературе, поиск противоречий | LitQA2 | Агент: поиск → сбор доказательств → ответ | | Идею поиска противоречий. Baseline B5 | |
 | [Ai2 Scholar QA](https://arxiv.org/abs/2504.10861) (2025) | Научный QA с атрибуцией | ScholarQA-CS | Snippet search + кластеризация цитат | | Snippet search S2 | |
 | [PaSa](https://arxiv.org/abs/2501.10120) (2025) | Поиск статей | RealScholarQuery | Агент поиска + RL | | Snowballing, RealScholarQuery | |
 | [CRAG](https://arxiv.org/abs/2401.15884) (2024) | Robust RAG | | Оценка retrieval → корректирующее действие | | Правила контроллера | |
