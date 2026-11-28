@@ -6,13 +6,18 @@ from typing import Any
 
 import pytest
 
-from research_helper.agents.pipeline import Prompts, ResearchSettings, run_research
+from research_helper.agents.pipeline import (
+    Prompts,
+    ResearchSettings,
+    run_research,
+    select_evidence,
+)
 from research_helper.controller import Budget, LoopGuard
 from research_helper.errors import SourceError
 from research_helper.llm import ChatMessage, load_prompt
 from research_helper.llm.fake import ScriptedLLM
-from research_helper.providers import ProviderPassage, ProviderReply
-from research_helper.schemas.ledger import Paper, VerificationLabel
+from research_helper.providers import EvidenceSpan, ProviderPassage, ProviderReply
+from research_helper.schemas.ledger import Paper, Span, VerificationLabel
 from research_helper.sources import FoundPaper
 
 ABSTRACT_1 = "Method X improves accuracy by 5 points on GSM8K. The gain holds for 7B models."
@@ -60,8 +65,9 @@ class FakeSource:
 class FakeProvider:
     name = "storm"
 
-    def __init__(self, fail: bool = False) -> None:
+    def __init__(self, fail: bool = False, passages: int = 1) -> None:
         self.fail = fail
+        self.passages = passages
 
     def collect(self, question: str, papers: Sequence[FoundPaper]) -> ProviderReply:
         if self.fail:
@@ -69,7 +75,11 @@ class FakeProvider:
         return ProviderReply(
             provider="storm",
             answer="STORM native article",
-            passages=[ProviderPassage(paper_id="W1", text="Snippet from STORM about Method X.")],
+            passages=[ProviderPassage(paper_id="W1", text="Snippet from STORM about Method X.")]
+            + [
+                ProviderPassage(paper_id="W1", text=f"Long STORM snippet {i}. " + "x" * 300)
+                for i in range(1, self.passages)
+            ],
             seconds=3.0,
         )
 
@@ -203,3 +213,50 @@ def test_run_research_halts_on_budget_and_still_reports(prompts: Prompts) -> Non
     assert "llm_calls" in result.halted
     assert "Прогон остановлен досрочно" in result.report_markdown
     assert result.report_markdown.startswith("# Помогает ли метод X?")
+
+
+def _span(provider: str, paper_id: str, index: int, text: str) -> EvidenceSpan:
+    span = Span(paper_id=paper_id, section_idx=0, sent_start=index, sent_end=index, text=text)
+    return EvidenceSpan(span=span, provider=provider)
+
+
+def test_select_evidence_takes_turns_between_sources_and_keeps_order() -> None:
+    evidence = [
+        _span("builtin", "W1", 0, "a" * 10),
+        _span("builtin", "W1", 1, "b" * 10),
+        _span("builtin", "W1", 2, "c" * 10),
+        _span("storm", "W2", 0, "d" * 50),
+        _span("storm", "W2", 1, "e" * 10),
+        _span("paperqa", "W3", 0, "f" * 10),
+    ]
+
+    chosen = select_evidence(evidence, 40, cost=lambda e: len(e.span.text))
+
+    # round 1: builtin a (10), storm d (50 does not fit, skipped), paperqa f (10);
+    # round 2: builtin b (10), storm e (10); round 3: builtin c would exceed 40.
+    assert [e.span.text[0] for e in chosen] == ["a", "b", "e", "f"]
+    assert select_evidence(evidence, 5, cost=lambda e: len(e.span.text)) == []
+    assert select_evidence([], 100, cost=lambda e: 1) == []
+
+
+def test_run_research_caps_evidence_for_the_expert_prompt(prompts: Prompts) -> None:
+    llm = _llm()
+    result = run_research(
+        "Помогает ли метод X?",
+        ResearchSettings(providers=("storm",), max_evidence_chars=2_000),
+        llm=llm,
+        sources=[FakeSource()],
+        providers={"storm": FakeProvider(passages=40)},
+        guard=LoopGuard(Budget()),
+        prompts=prompts,
+    )
+
+    assert any("в контекст эксперта вошло" in w for w in result.warnings)
+    expert_prompt = next(m for m in _sent(llm, "expert") if m.role == "user").content
+    assert len(expert_prompt) < 2_000 + 3_000  # the evidence budget plus the template itself
+    assert {e.provider for e in result.evidence} == {"builtin", "storm"}
+
+
+def _sent(llm: ScriptedLLM, role: str) -> list[ChatMessage]:
+    """Messages of the first call made with the prompt of this role."""
+    return next(msgs for name, msgs in llm.calls if name.rsplit("/", 1)[-1].startswith(f"{role}."))

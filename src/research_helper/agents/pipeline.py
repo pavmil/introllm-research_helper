@@ -11,6 +11,7 @@ import logging
 import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
+from itertools import zip_longest
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -64,6 +65,9 @@ class ResearchSettings(BaseModel):
     results_per_query: int = Field(default=6, ge=1, le=25)
     providers: tuple[str, ...] = ()
     """External providers to ask, in addition to our abstract reader."""
+    max_evidence_chars: int = Field(default=30_000, ge=2_000, le=200_000)
+    """Evidence budget of one expert prompt (~4 characters per token). The default keeps the
+    prompt well inside ``num_ctx`` 16384; ollama silently cuts the start of a longer prompt."""
 
 
 class ClaimVerdict(BaseModel):
@@ -302,19 +306,51 @@ def _collect_evidence(run: _Run, providers: Mapping[str, EvidenceProvider]) -> N
         run.result.warnings += [f"{name}: {note}" for note in reply.notes]
         run.guard.record_progress(len(spans))
         run.say(f"{name}: {len(spans)} фрагментов за {reply.seconds:.0f} с")
-    run.result.evidence = unique_spans(evidence)
+    collected = unique_spans(evidence)
+    run.result.evidence = select_evidence(
+        collected, run.settings.max_evidence_chars, cost=lambda e: len(_evidence_line(run, e))
+    )
+    if len(run.result.evidence) < len(collected):
+        run.warn(
+            f"в контекст эксперта вошло {len(run.result.evidence)} из {len(collected)} фрагментов "
+            f"(лимит {run.settings.max_evidence_chars} символов)"
+        )
     run.say(f"Фрагментов доказательств всего: {len(run.result.evidence)}")
 
 
+def select_evidence(
+    evidence: Sequence[EvidenceSpan], max_chars: int, *, cost: Callable[[EvidenceSpan], int]
+) -> list[EvidenceSpan]:
+    """Fit evidence into a prompt budget, taking turns between sources.
+
+    Sources take turns in the order they first appear (our abstracts first), each in its own
+    order, so one verbose provider cannot crowd out the others. An item that does not fit is
+    skipped and smaller ones may still fit. The result keeps the original order.
+    """
+    groups: dict[str, list[EvidenceSpan]] = {}
+    for item in evidence:
+        groups.setdefault(item.provider, []).append(item)
+    chosen: set[str] = set()
+    used = 0
+    for round_items in zip_longest(*groups.values()):
+        for item in round_items:
+            if item is None:
+                continue
+            size = cost(item)
+            if used + size <= max_chars:
+                chosen.add(item.span_id)
+                used += size
+    return [item for item in evidence if item.span_id in chosen]
+
+
+def _evidence_line(run: _Run, item: EvidenceSpan) -> str:
+    paper = run.paper_index[item.span.paper_id].paper
+    year = f", {paper.year}" if paper.year else ""
+    return f"[{item.span_id}] ({paper.title}{year}; via {item.provider}) {item.span.text}"
+
+
 def _evidence_block(run: _Run) -> str:
-    lines = []
-    for item in run.result.evidence:
-        paper = run.paper_index[item.span.paper_id].paper
-        year = f", {paper.year}" if paper.year else ""
-        lines.append(
-            f"[{item.span_id}] ({paper.title}{year}; via {item.provider}) {item.span.text}"
-        )
-    return "\n".join(lines)
+    return "\n".join(_evidence_line(run, item) for item in run.result.evidence)
 
 
 def _extract_claims(run: _Run, plan: ResearchPlan) -> None:
