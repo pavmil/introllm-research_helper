@@ -66,12 +66,15 @@ ignore = ["RUF001", "RUF002", "RUF003"]
 [tool.mypy]
 python_version = "3.12"
 strict = true
-files = ["src", "tests", ".claude/hooks/loop_guard.py"]
+files = ["src", "tests", ".claude/hooks/loop_guard.py", "baselines/_service.py"]
+# baselines/_service.py is stdlib-only and imported as `_service` by the provider services.
+mypy_path = "baselines"
 plugins = ["pydantic.mypy"]
 
 # ---------------------------------------------------------------- pytest
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["baselines"]
 addopts = [
     "-ra",
     "--strict-markers",

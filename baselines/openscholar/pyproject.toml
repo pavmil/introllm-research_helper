@@ -1,0 +1,28 @@
+[project]
+name = "scistorm-provider-openscholar"
+version = "0.1.0"
+description = "OpenScholar pipeline (reranker + generation) as a local evidence provider for SciStorm"
+requires-python = ">=3.12,<3.13"
+# requirements.txt of AkariAsai/OpenScholar without vllm: vllm has no macOS wheels and is only
+# needed to run the model inside the process; we call the model through ollama instead.
+dependencies = [
+    "tqdm",
+    "spacy>=3.8,<3.9",
+    "en-core-web-sm",
+    "nltk",
+    "FlagEmbedding",
+    "transformers",
+    "openai",
+    "datasets",
+    "torch",
+    "requests",
+    "pandas",
+    "jsonlines",
+    "bs4",
+]
+
+[tool.uv]
+package = false
+
+[tool.uv.sources]
+en-core-web-sm = { url = "https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl" }
