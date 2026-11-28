@@ -37,6 +37,12 @@ _VERDICT_RU = {
     VerificationLabel.NEI: "⚪ не хватает данных",
 }
 _LOG_LINES = 14
+PROVIDER_LABELS = {
+    "storm": "STORM · ~13 мин",
+    "paperqa": "PaperQA2 · ~3–4 мин",
+    "openscholar": "OpenScholar · ~1,5 мин",
+}
+"""Checkbox labels with the time each provider adds on an M4 / 32 GB (docs/INSTALL.md)."""
 _DONE = object()
 
 
@@ -55,7 +61,8 @@ def build_app(backend: UIBackend) -> gr.Blocks:
     """Build the Gradio app; call ``.launch()`` on the result to serve it."""
     models = backend.list_models() or [backend.default_model]
     default_model = backend.default_model if backend.default_model in models else models[0]
-    app = gr.Blocks(title="SciStorm — исследование по статьям")
+    # Local research tool: no usage analytics sent to Gradio's servers.
+    app = gr.Blocks(title="SciStorm — исследование по статьям", analytics_enabled=False)
     with app:
         gr.Markdown(
             "# SciStorm v0\n"
@@ -82,9 +89,9 @@ def build_app(backend: UIBackend) -> gr.Blocks:
                 questions = gr.Slider(1, 3, value=2, step=1, label="Вопросов на перспективу")
             with gr.Row():
                 providers = gr.CheckboxGroup(
-                    choices=list(EXTERNAL_PROVIDERS),
+                    choices=[(PROVIDER_LABELS.get(n, n), n) for n in EXTERNAL_PROVIDERS],
                     value=[],
-                    label="Внешние системы (каждая добавляет несколько минут)",
+                    label="Внешние системы (идут по очереди; время — на M4 / 32 ГБ)",
                 )
                 status = gr.Markdown(_status_line(backend.provider_status()))
                 refresh = gr.Button("Проверить сервисы", size="sm")
