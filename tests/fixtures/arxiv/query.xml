@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom" xmlns:arxiv="http://arxiv.org/schemas/atom">
+  <title>arXiv Query</title>
+  <entry>
+    <id>http://arxiv.org/abs/2305.10601v2</id>
+    <published>2023-05-17T17:59:41Z</published>
+    <title>Tree of Thoughts: Deliberate Problem Solving
+      with Large Language Models</title>
+    <summary>  Language models are increasingly deployed for general problem solving.
+      Tree of Thoughts improves success on Game of 24 from 4% to 74%.  </summary>
+    <author><name>Shunyu Yao</name></author>
+    <author><name>Dian Yu</name></author>
+    <arxiv:doi>10.48550/arXiv.2305.10601</arxiv:doi>
+  </entry>
+  <entry>
+    <id>http://arxiv.org/abs/2401.00001v1</id>
+    <published>2024-01-01T00:00:00Z</published>
+    <title>No abstract here</title>
+    <summary></summary>
+  </entry>
+</feed>

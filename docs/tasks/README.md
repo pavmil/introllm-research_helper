@@ -27,6 +27,7 @@
 | [T-0004](0004-python-312-and-first-push.md) | Python 3.12, надёжный запуск хука и первый push | agent | done |
 | [T-0005](0005-team-roles-in-readme.md) | Роли команды в README | agent | done |
 | [T-0006](0006-drop-biomed-and-fix-data-volumes.md) | Убрать биомед и зафиксировать объёмы данных | agent | done |
+| [T-0007](0007-mvp-pipeline-and-gradio.md) | Первая рабочая версия и Gradio-интерфейс | agent | in-progress |
 
 Задачи людей на неделю 1 — в [плане недели](../plans/week-01.md):
 - ключ S2;

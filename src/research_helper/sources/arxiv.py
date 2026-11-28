@@ -1,0 +1,135 @@
+"""arXiv API search (Atom feed, parsed with defusedxml; no key needed).
+
+arXiv asks API clients to wait about 3 seconds between requests, so the source spaces calls.
+"""
+
+from __future__ import annotations
+
+import re
+import time
+from collections.abc import Callable
+from typing import TYPE_CHECKING
+
+import httpx
+from defusedxml import ElementTree
+
+from research_helper.errors import SourceError
+from research_helper.schemas.ledger import Paper, TextLevel
+from research_helper.sources.base import USER_AGENT, FoundPaper, get_with_retries
+
+if TYPE_CHECKING:
+    from xml.etree.ElementTree import Element
+
+BASE_URL = "https://export.arxiv.org"
+MIN_INTERVAL_SECONDS = 3.0
+"""arXiv API terms: no more than one request every three seconds."""
+_NS = {"a": "http://www.w3.org/2005/Atom", "arxiv": "http://arxiv.org/schemas/atom"}
+_ID = re.compile(r"arxiv\.org/abs/(?P<id>\S+?)(?:v\d+)?$")
+_STOPWORDS = frozenset(
+    {
+        *("the", "a", "an", "of", "for", "and", "or", "in", "on", "to", "with", "by"),
+        *("is", "are", "what", "which", "how", "does", "do", "vs", "versus", "when"),
+        *("why", "than", "from", "at", "as", "be", "can", "between"),
+    }
+)
+_MAX_TERMS = 4
+_MAX_AUTHORS = 10
+
+
+class ArxivSource:
+    name = "arxiv"
+
+    def __init__(
+        self,
+        client: httpx.Client | None = None,
+        *,
+        clock: Callable[[], float] = time.monotonic,
+        sleep: Callable[[float], None] = time.sleep,
+    ) -> None:
+        self._client = client or httpx.Client(
+            base_url=BASE_URL, headers={"User-Agent": USER_AGENT}, timeout=30.0
+        )
+        self._clock = clock
+        self._sleep = sleep
+        self._last_call: float | None = None
+
+    def search(self, query: str, limit: int) -> list[FoundPaper]:
+        search_query = build_search_query(query)
+        if not search_query:
+            return []
+        self._wait_turn()
+        params: dict[str, str | int] = {
+            "search_query": search_query,
+            "max_results": max(1, min(limit, 50)),
+            "sortBy": "relevance",
+        }
+        try:
+            response = get_with_retries(self._client, "/api/query", params)
+        except httpx.HTTPError as exc:
+            raise SourceError(f"arXiv search failed for query={query!r}: {exc}") from exc
+        return parse_feed(response.text, query=query)
+
+    def _wait_turn(self) -> None:
+        now = self._clock()
+        if self._last_call is not None:
+            wait = MIN_INTERVAL_SECONDS - (now - self._last_call)
+            if wait > 0:
+                self._sleep(wait)
+        self._last_call = self._clock()
+
+
+def build_search_query(query: str) -> str:
+    """AND of the first significant words: arXiv's search has no relevance-ranked free text."""
+    words = [w for w in re.findall(r"[A-Za-z0-9-]+", query) if w.lower() not in _STOPWORDS]
+    words = [w for w in words if len(w) > 2][:_MAX_TERMS]
+    return " AND ".join(f"all:{w}" for w in words)
+
+
+def parse_feed(xml_text: str, *, query: str = "") -> list[FoundPaper]:
+    """Parse an arXiv Atom feed; raises ``SourceError`` if it is not valid XML."""
+    try:
+        root = ElementTree.fromstring(xml_text)
+    except ElementTree.ParseError as exc:
+        raise SourceError(f"arXiv returned invalid XML for query={query!r}") from exc
+    papers = []
+    for entry in root.findall("a:entry", _NS):
+        found = _parse_entry(entry, query)
+        if found is not None:
+            papers.append(found)
+    return papers
+
+
+def _parse_entry(entry: Element, query: str) -> FoundPaper | None:
+    match = _ID.search(_text(entry, "a:id"))
+    title = " ".join(_text(entry, "a:title").split())
+    abstract = " ".join(_text(entry, "a:summary").split())
+    if match is None or not title or not abstract:
+        return None
+    arxiv_id = match.group("id")
+    published = _text(entry, "a:published")
+    names = (_text(a, "a:name") for a in entry.findall("a:author", _NS)[:_MAX_AUTHORS])
+    authors = tuple(name for name in names if name)
+    doi = _text(entry, "arxiv:doi") or None
+    paper = Paper(
+        paper_id=f"arXiv-{arxiv_id.replace('/', '_')}",
+        title=title,
+        year=int(published[:4]) if published[:4].isdigit() else None,
+        venue="arXiv",
+        authors=authors,
+        doi=doi,
+        arxiv_id=arxiv_id,
+        text_level=TextLevel.ABSTRACT,
+        url=f"https://arxiv.org/abs/{arxiv_id}",
+    )
+    return FoundPaper(
+        paper=paper,
+        abstract=abstract,
+        source="arxiv",
+        pdf_url=f"https://arxiv.org/pdf/{arxiv_id}",
+        queries=(query,) if query else (),
+    )
+
+
+def _text(element: Element, path: str) -> str:
+    found = element.find(path, _NS)
+    return (found.text or "").strip() if found is not None else ""

@@ -1,0 +1,28 @@
+{
+  "meta": {"count": 2},
+  "results": [
+    {
+      "id": "https://openalex.org/W4389000001",
+      "display_name": "Chain-of-Thought Prompting Elicits Reasoning in Large Language Models",
+      "publication_year": 2022,
+      "primary_location": {"source": {"display_name": "NeurIPS"}},
+      "authorships": [
+        {"author": {"display_name": "Jason Wei"}},
+        {"author": {"display_name": "Xuezhi Wang"}}
+      ],
+      "doi": "https://doi.org/10.48550/arxiv.2201.11903",
+      "abstract_inverted_index": {"Chain-of-thought": [0], "prompting": [1], "improves": [2], "reasoning.": [3]},
+      "cited_by_count": 5000,
+      "best_oa_location": {"landing_page_url": "https://arxiv.org/abs/2201.11903", "pdf_url": "https://arxiv.org/pdf/2201.11903"},
+      "is_retracted": false,
+      "locations": [{"landing_page_url": "https://arxiv.org/abs/2201.11903", "pdf_url": null}],
+      "type": "preprint"
+    },
+    {
+      "id": "https://openalex.org/W4389000002",
+      "display_name": "",
+      "publication_year": 2023,
+      "abstract_inverted_index": {"broken": [0]}
+    }
+  ]
+}

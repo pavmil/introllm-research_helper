@@ -1,7 +1,9 @@
-# Роли → модели (design-doc §5.4, §7). ПОКА НЕ ЗАГРУЖАЕТСЯ КОДОМ: шлюз LLM появится в отдельной задаче.
+# Роли → модели (design-doc §5.4, §7).
 # Правило: в одном сравнении все системы используют одинаковые модели на одинаковых ролях,
 # а судья для оценки — модель другого семейства (design-doc §8.5).
-# Значения — идентификаторы litellm; null = ещё не выбрано.
+#
+# Блоки `ollama` и `providers` загружаются кодом (research_helper.config.load_models_config,
+# T-0007). Блок `roles` пока не используется: в первой версии все роли идут на `ollama.model`.
 
 roles:
   scope: null
@@ -16,3 +18,21 @@ roles:
 
 verifier:
   model: null        # NLI-модель (DeBERTa-класс), см. design-doc §7
+
+# Локальная модель для всех ролей первой версии (ADR-0006). Поменять модель: `ollama pull <имя>`
+# и строка `model` ниже.
+ollama:
+  base_url: http://localhost:11434
+  model: qwen3:8b
+  num_ctx: 16384          # окно контекста; по умолчанию ollama даёт меньше и молча обрезает промпт
+  temperature: 0.0
+  seed: 42
+  timeout_seconds: 600
+  embedding_model: nomic-embed-text   # нужен только PaperQA2
+
+# Внешние системы-источники доказательств. Каждая работает как локальный HTTP-сервис в своём
+# окружении (`make providers`), см. docs/INSTALL.md.
+providers:
+  storm: http://127.0.0.1:8701
+  paperqa: http://127.0.0.1:8702
+  openscholar: http://127.0.0.1:8703
