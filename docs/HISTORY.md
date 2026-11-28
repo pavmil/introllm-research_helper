@@ -14,7 +14,7 @@
 - **Данные:** домен ML/NLP без биомеда, 1 087 вопросов и ~2 200 статей ([ADR-0005](adr/0005-drop-biomed-and-data-volumes.md)).
 - **Следующий шаг:**
   - человек: попробовать v0 через интерфейс и собрать замечания; влить `feat/mvp-gradio` в `main` через PR; защита ветки `main`, FreshSci-dev (10 вопросов), related work;
-  - агент: [T-0003](tasks/0003-b0-citation-checker.md) (проверка ссылок B0); [T-0002](tasks/0002-s2-retriever-for-storm.md) частично закрыта сервисом STORM на OpenAlex — переписать по решению автора.
+  - агент: [T-0008](tasks/0008-english-search-queries-for-non-english-questions.md) (английские запросы для вопросов на русском — сейчас такие вопросы дают пустой отчёт); [T-0003](tasks/0003-b0-citation-checker.md) (проверка ссылок B0); [T-0002](tasks/0002-s2-retriever-for-storm.md) частично закрыта сервисом STORM на OpenAlex — переписать по решению автора.
 - **Ближайшая контрольная точка:** Gate 0 в конце недели 1 ([plans/week-01.md](plans/week-01.md)).
 
 ---
