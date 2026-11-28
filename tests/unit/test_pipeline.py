@@ -81,6 +81,7 @@ class FakeProvider:
                 for i in range(1, self.passages)
             ],
             seconds=3.0,
+            notes=["reranked 2 candidate passages"],
         )
 
 
@@ -165,6 +166,8 @@ def test_run_research_uses_provider_evidence_and_keeps_native_answer(prompts: Pr
     assert "W1:1:0-0" in {e.span_id for e in result.evidence}
     assert result.native_answers == {"storm": "STORM native article"}
     assert any("paperqa не настроен" in w for w in result.warnings)
+    assert result.provider_notes == ["storm: reranked 2 candidate passages"]
+    assert "reranked" not in result.report_markdown
 
 
 def test_run_research_survives_failing_source_provider_and_planner(prompts: Prompts) -> None:

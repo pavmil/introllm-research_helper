@@ -269,6 +269,8 @@ def stats_markdown(result: ResearchResult) -> str:
         lines.append(f"- ⛔ Остановлено LoopGuard: {result.halted}")
     if result.warnings:
         lines += ["", "**Предупреждения**", *[f"- {w}" for w in result.warnings]]
+    if result.provider_notes:
+        lines += ["", "**Заметки внешних систем**", *[f"- {n}" for n in result.provider_notes]]
     slow = sorted(result.traces, key=lambda t: t.seconds, reverse=True)[:5]
     if slow:
         lines += ["", "**Самые долгие шаги**"]

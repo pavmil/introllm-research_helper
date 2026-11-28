@@ -45,6 +45,7 @@ def _result(settings: ResearchSettings) -> ResearchResult:
         cited_claim_ids=["C1"],
         native_answers={"storm": "native"},
         warnings=["w1"],
+        provider_notes=["storm: n1"],
     )
 
 
@@ -102,6 +103,8 @@ def test_tables_and_texts() -> None:
     assert paper_rows(result)[0][1] == "[Paper One](https://x/1)"
     assert "## storm" in native_markdown(result)
     assert "w1" in stats_markdown(result)
+    assert "Заметки внешних систем" in stats_markdown(result)
+    assert "storm: n1" in stats_markdown(result)
     empty = result.model_copy(update={"native_answers": {}})
     assert "не запускались" in native_markdown(empty)
 

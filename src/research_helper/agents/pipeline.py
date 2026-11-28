@@ -103,6 +103,8 @@ class ResearchResult(BaseModel):
     cited_claim_ids: list[str] = Field(default_factory=list)
     native_answers: dict[str, str] = Field(default_factory=dict)
     warnings: list[str] = Field(default_factory=list)
+    provider_notes: list[str] = Field(default_factory=list)
+    """Informational notes of external providers (shown in the UI, not in the report)."""
     halted: str | None = None
     usage: Usage | None = None
     seconds: float = 0.0
@@ -303,7 +305,7 @@ def _collect_evidence(run: _Run, providers: Mapping[str, EvidenceProvider]) -> N
         evidence += spans
         if reply.answer:
             run.result.native_answers[name] = reply.answer
-        run.result.warnings += [f"{name}: {note}" for note in reply.notes]
+        run.result.provider_notes += [f"{name}: {note}" for note in reply.notes]
         run.guard.record_progress(len(spans))
         run.say(f"{name}: {len(spans)} фрагментов за {reply.seconds:.0f} с")
     collected = unique_spans(evidence)

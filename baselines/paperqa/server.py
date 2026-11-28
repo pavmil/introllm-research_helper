@@ -106,14 +106,15 @@ async def _run(request: dict[str, Any]) -> dict[str, Any]:
     titles: dict[str, str] = {}
     urls: dict[str, str | None] = {}
     full_texts = 0
+    skipped = 0
     with tempfile.TemporaryDirectory(prefix="paperqa-") as tmp:
         for paper in request.get("papers", []):
             path, note = _document(paper, Path(tmp))
+            if path is None:
+                skipped += 1  # e.g. a web source another provider found: nothing to read
+                continue
             if note:
                 notes.append(note)
-            if path is None:
-                continue
-            full_texts += path.suffix == ".pdf"
             docname = paper["paper_id"]
             citation = f"{paper['title']} ({paper.get('year') or 'n.d.'})"
             try:
@@ -126,15 +127,19 @@ async def _run(request: dict[str, Any]) -> dict[str, Any]:
                 )
             except Exception as exc:  # one bad document must not stop the run
                 logger.exception("could not index %s", docname)
-                notes.append(f"{docname}: could not index ({type(exc).__name__}: {exc})")
+                notes.append(f"{docname}: could not index ({type(exc).__name__}: {exc})"[:300])
                 continue
             if added:
                 titles[docname] = paper["title"]
                 urls[docname] = paper.get("url")
+                full_texts += path.suffix == ".pdf"
         if not titles:
             return {"answer": "", "passages": [], "notes": [*notes, "no documents indexed"]}
         session = await docs.aquery(request["question"], settings=settings)
-    notes.insert(0, f"indexed {len(titles)} papers, {full_texts} as full-text PDF")
+    summary = f"indexed {len(titles)} papers, {full_texts} of them as full-text PDF"
+    if skipped:
+        summary += f"; skipped {skipped} without a PDF or an abstract"
+    notes.insert(0, summary)
     passages = []
     contexts = sorted(session.contexts, key=lambda c: c.score, reverse=True)
     for context in contexts[: int(request.get("max_passages", 20))]:
@@ -163,7 +168,7 @@ def _document(paper: dict[str, Any], tmp: Path) -> tuple[Path | None, str | None
             note = f"{paper['paper_id']}: PDF unavailable ({exc}); using the abstract"
     abstract = (paper.get("abstract") or "").strip()
     if not abstract:
-        return None, note or f"{paper['paper_id']}: no PDF and no abstract; skipped"
+        return None, note
     path = tmp / f"{_SAFE_NAME.sub('_', paper['paper_id'])}.txt"
     path.write_text(f"{paper['title']}\n\n{abstract}\n", encoding="utf-8")
     return path, note
