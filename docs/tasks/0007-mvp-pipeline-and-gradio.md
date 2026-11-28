@@ -4,7 +4,7 @@ title: Первая рабочая версия и Gradio-интерфейс
 status: in-progress
 executor: agent
 created: 2026-11-28
-links: [design-doc §5, ADR-0002, ADR-0003, ADR-0005, ADR-0006]
+links: [design-doc §5, design-doc §8.3, ADR-0002, ADR-0003, ADR-0005, ADR-0006, ADR-0007]
 ---
 
 # T-0007: Первая рабочая версия и Gradio-интерфейс
@@ -53,10 +53,13 @@ links: [design-doc §5, ADR-0002, ADR-0003, ADR-0005, ADR-0006]
    - вывод: прогресс, отчёт, таблица утверждений с вердиктами, таблица статей, статистика.
 7. **Запуск:** `make ui`, README «Как запустить интерфейс».
 8. **Тесты без сети:** respx-фикстуры источников, фейковый LLM для конвейера, сборка интерфейса.
+9. **Внешние системы** (добавлено по просьбе автора 2026-11-28, ADR-0007): STORM, PaperQA2, OpenScholar как локальные HTTP-сервисы в своих uv-окружениях (`baselines/<name>/server.py`). Их фрагменты идут через общий verifier; собственные ответы показываются отдельно. Выбор систем — галочками в интерфейсе.
+10. **Гайд по установке** для команды: `docs/INSTALL.md`, `make providers-install`, `make providers`.
 
 **Не делаем:**
-- Полные тексты, reranker, NLI-verifier, consolidator, gap critic, рубрику доказательности, аудитора.
-- litellm и облачные модели (ADR-0006).
+- Полные тексты и reranker в ядре (у PaperQA2 и OpenScholar они свои), NLI-verifier, consolidator, gap critic, рубрику доказательности, аудитора.
+- litellm в ядре и облачные модели (ADR-0006).
+- Ванильные настройки внешних систем и сравнение с ними как с baseline (неделя 2+, Максим).
 - Деплой и Telegram-бот (Захар, отдельная задача).
 
 ## План
@@ -66,15 +69,17 @@ links: [design-doc §5, ADR-0002, ADR-0003, ADR-0005, ADR-0006]
 3. LLM-шлюз Ollama + тесты.
 4. Конвейер, рендер, промпты + тесты на фейковом LLM.
 5. Gradio + тест сборки.
-6. Прогон на реальном вопросе, замер времени.
-7. README, HISTORY, коммиты в ветке `feat/mvp-gradio`.
+6. Сервисы STORM, PaperQA2, OpenScholar + общий каркас и тесты контракта.
+7. Прогон на реальном вопросе, замер времени (ядро и каждая система).
+8. `docs/INSTALL.md`, README, HISTORY, ADR-0006/0007, коммиты в ветке `feat/mvp-gradio`.
 
 ## Контракты
 
 - `research_helper.llm.LLMClient.complete_json(messages, schema, *, prompt) -> LLMResult[T]`
 - `research_helper.agents.pipeline.run_research(question, settings, *, llm, sources, guard, on_progress) -> ResearchResult`
 - `Paper.paper_id` в v0 — ID OpenAlex (`W…`) или `arXiv-<id>`, а не S2 corpus ID. Docstring обновляется.
-- `configs/models.yaml`: блок `ollama` (base_url, model, num_ctx, temperature, seed).
+- `configs/models.yaml`: блок `ollama` (base_url, model, num_ctx, temperature, seed) и `providers` (имя → URL сервиса).
+- Сервис внешней системы: `GET /health`, `POST /run` с `ProviderRequest` → `ProviderReply` (`research_helper.providers.base`).
 
 ## Критерии приёмки
 
@@ -83,7 +88,8 @@ links: [design-doc §5, ADR-0002, ADR-0003, ADR-0005, ADR-0006]
 - [ ] Утверждения без `SUPPORTS` в текст отчёта не попадают.
 - [ ] `LoopGuard` останавливает прогон при превышении бюджета, отчёт показывает причину.
 - [ ] Тесты не ходят в сеть, `make check` зелёный.
-- [ ] README, HISTORY, ADR-0006.
+- [ ] Каждая из трёх внешних систем отвечает через свой сервис на реальном вопросе, её фрагменты видны во вкладке «Фрагменты».
+- [ ] README, HISTORY, ADR-0006, ADR-0007, `docs/INSTALL.md`.
 
 ## Проверка
 
@@ -111,6 +117,23 @@ make ui
 ## Журнал выполнения
 
 - 2026-11-28 — `make check` до изменений зелёный (68 тестов). Создана ветка `feat/mvp-gradio`. В ollama нет моделей.
+- 2026-11-28 — Скачаны `qwen3:8b` и `nomic-embed-text` (`ollama pull` упал на TLS-таймауте, со второй попытки прошёл). Ядро: источники, шлюз ollama, конвейер, рендер, промпты `mvp/*.v1`; 104 теста, покрытие 96 %.
+- 2026-11-28 — Живой прогон ядра: 213 с, 6 статей, 39 фрагментов, 8 утверждений, 6 подтверждено. Шаги: план 13 с, эксперт 65 и 30 с, verifier 4–10 с на утверждение, writer 36 с. Verifier мягкий (8B-модель судит саму себя) — записано в ограничения отчёта.
+- 2026-11-28 — Gradio-интерфейс (`make ui`), 5 тестов без модели и сети.
+- 2026-11-28 — По просьбе автора добавлены внешние системы, все три сразу (Scope п. 9–10, ADR-0007). Окружения:
+  - STORM: knowledge-storm 1.1.1; зависимости заморожены на дату релиза (`exclude-newer`), иначе свежие huggingface_hub и transformers ломают импорт dspy 2.4.9;
+  - PaperQA2: paper-qa 2026.8.12 + pypdf;
+  - OpenScholar: код на коммите `0e9b8fb`, без vLLM (нет сборок под macOS).
+- 2026-11-28 — Проверка отключения рассуждений через litellm: в окружении STORM (litellm 1.78) `think=False`, `reasoning_effort="none"` и `/no_think` не помогают (17–23 с, ответ съедает лимит токенов). В окружении PaperQA2 (1.84.1) `think=False` работает (3 с). Решение: в STORM и OpenScholar своя тонкая обёртка над `ollama /api/chat` с `think: false`, в PaperQA2 — штатный litellm с `think: False`.
+- 2026-11-28 — Общий каркас `baselines/_service.py` (stdlib) и контрактный тест с `HttpEvidenceProvider`; `scripts/providers.sh` + `make providers-install / providers / providers-status`.
+- 2026-11-28 — Найдена и исправлена проблема ядра: с внешними системами блок фрагментов в промпте эксперта мог превысить `num_ctx` (3 × 20 отрывков до 1 200 символов ≈ 18 тыс. токенов), а ollama молча отрезает начало длинного промпта вместе с инструкцией. Добавлены `ResearchSettings.max_evidence_chars` (30 000) и `select_evidence`: источники по очереди, порядок сохраняется, при обрезке — предупреждение. Тесты на отбор и на прогон с обрезкой.
+- 2026-11-28 — Живые прогоны сервисов (вопрос про CoT у малых моделей, 6 статей ядра):
+  - PaperQA2 — 267 с (шёл одновременно со STORM), 6/6 статей проиндексированы как полные PDF, 8 фрагментов, ответ со ссылками;
+  - STORM, полный outline — 1 107 с; после обрезки outline до 4 разделов (STORM пишет по разделу за вызов) и в одиночку — 799 с, 18 фрагментов, 3 перспективы × 2 реплики, 34 источника;
+  - OpenScholar — 77 с, 25 кандидатов → 8 фрагментов после его реранкера; реранкер 2,2 ГБ скачивался ~25 мин (сеть ~1,5 МБ/с).
+- 2026-11-28 — Скорость модели на M4 по логу ollama: чтение промпта ~110–140 ток/с, генерация ~12 ток/с. Это и задаёт время: любой вызов 5–60 с.
+- 2026-11-28 — Зависание ollama: запрос без `num_ctx` (litellm в PaperQA2 по умолчанию его не передаёт) ждал перезагрузки модели под другой контекст и висел больше 90 с, хотя модель была свободна. Запрос с `num_ctx` 16384 — 0,4 с. Теперь все сервисы передают `num_ctx` ядра; в INSTALL добавлен пункт про перезапуск ollama.
+- 2026-11-28 — STORM: «Introduction» и «Conclusion» STORM сам не пишет, поэтому при обрезке outline они не считаются; размер прогона настраивается переменными `STORM_MAX_*`. Сервисы переведены с `requests` на `httpx` (CONTRIBUTING §3); у PaperQA2 закреплён seed 42.
 
 ## Итог
 

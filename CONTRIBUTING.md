@@ -32,10 +32,12 @@
 | Секреты и env | `pydantic-settings` | `os.environ[...]` в глубине кода |
 | HTTP | `httpx` | `requests`, `aiohttp` |
 | Ретраи | `tenacity` | Самописные `while`-циклы с `sleep` |
-| LLM | `litellm` только через шлюз `research_helper.llm` | Прямые SDK провайдеров в агентах |
+| LLM | Только через шлюз `research_helper.llm`: ollama напрямую через `httpx` (ADR-0006) | Прямые SDK провайдеров в агентах; `litellm` в ядре |
 | Оркестрация агентов | Свой FSM-контроллер + `LoopGuard` (ADR-0002) | LangChain, LangGraph, LlamaIndex, CrewAI |
 | Sparse retrieval | `bm25s` | Pyserini (JVM) без ADR |
 | Dense retrieval | `sentence-transformers`, FAISS или LanceDB | Облачные векторные БД |
+| Разбор XML (arXiv Atom) | `defusedxml` | `xml.etree` на внешних данных |
+| Интерфейс для демо | `gradio` (группа `ui`) | Самописный фронтенд |
 | Парсинг PDF | GROBID (через `httpx`), `docling` | Самописный парсинг PDF |
 | Хранилище | `sqlite3` (stdlib), Parquet (`pyarrow`) | Серверные БД, тяжёлые ORM |
 | Нечёткое сравнение строк | `rapidfuzz` | `fuzzywuzzy` |
@@ -43,14 +45,14 @@
 | Логи | stdlib `logging` | `print`, `loguru` |
 | Тесты | `pytest`, `pytest-timeout`, `respx` (моки httpx), `hypothesis` по необходимости | `unittest`, реальные сетевые вызовы |
 
-Сейчас установлены только `pydantic` и `pyyaml`. Остальное добавляется задачей, которой оно нужно.
+Сейчас установлены `pydantic`, `pyyaml`, `httpx`, `tenacity`, `defusedxml`; в группе `ui` — `gradio`, `typer`. Остальное добавляется задачей, которой оно нужно.
 
 **Новая зависимость:**
 1. `uv add <pkg>`; тяжёлые и опциональные — в группу (`uv add --group retrieval <pkg>`).
 2. Обоснуй в PR: зачем, какие альтернативы, вес.
 3. Добавь запись в `docs/HISTORY.md`.
 
-Baseline-системы с конфликтующими зависимостями (`knowledge-storm`, `paper-qa`) ставятся в отдельные окружения (`baselines/`), а не в основное.
+Baseline-системы с конфликтующими зависимостями (`knowledge-storm`, `paper-qa`, OpenScholar) ставятся в отдельные окружения (`baselines/<name>/`, `make providers-install`), а не в основное. Их сервисы общаются с ядром по HTTP (ADR-0007).
 
 ## 4. Обработка ошибок
 

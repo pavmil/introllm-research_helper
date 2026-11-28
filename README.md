@@ -9,7 +9,11 @@
 
 Рабочее название архитектуры — **SciStorm**. Это многоперспективное исследование в стиле [STORM](https://github.com/stanford-oval/storm), в котором каждое утверждение проверяется до того, как попасть в общий *evidence ledger*.
 
-**Статус:** неделя 1 из 12 — разведка и baseline. Готовы каркас репозитория, схемы ledger, защита от зацикливания (`LoopGuard`) и CI. Агенты ещё не реализованы.
+**Статус:** неделя 1 из 12 — разведка и baseline. Есть первая рабочая версия **SciStorm v0** с Gradio-интерфейсом:
+- упрощённый конвейер на локальной модели (ollama, qwen3:8b);
+- STORM, PaperQA2 и OpenScholar как дополнительные источники фрагментов.
+
+Полная архитектура из design doc ещё впереди.
 
 > Это исследовательский инструмент анализа литературы, а не источник медицинских, юридических или иных профессиональных рекомендаций.
 
@@ -98,6 +102,22 @@ cp .env.example .env
 
 `make check` — ровно то, что запускает CI: ruff, проверка форматирования, mypy strict, pytest с покрытием ≥ 80%. Все команды: `make help`.
 
+## Как запустить интерфейс
+
+Полная инструкция для новой машины, включая установку ollama и внешних систем, — **[docs/INSTALL.md](docs/INSTALL.md)**. Коротко:
+
+```bash
+ollama pull qwen3:8b
+```
+
+```bash
+make ui
+```
+
+Интерфейс откроется на http://127.0.0.1:7860. Внешние системы (STORM, PaperQA2, OpenScholar) ставятся и запускаются отдельно: `make providers-install`, затем `make providers` во втором терминале.
+
+Как работает v0: вопрос → план перспектив и запросов → поиск в OpenAlex и arXiv → эксперты пишут утверждения только со ссылками на ID фрагментов → verifier проверяет каждое утверждение → writer пишет отчёт только из подтверждённых, ссылки подставляет код. Один прогон на M4 занимает ~3–4 минуты без внешних систем.
+
 ## Структура репозитория
 
 ```
@@ -105,7 +125,7 @@ introllm-research_helper/
 ├── AGENTS.md                 # правила для ИИ-агентов (главный файл)
 ├── CLAUDE.md                 # конфигурация Claude Code (импортирует AGENTS.md)
 ├── CONTRIBUTING.md           # стиль кода, библиотеки, обработка ошибок, тесты
-├── Makefile                  # install / check / test / fmt
+├── Makefile                  # install / check / test / fmt / ui / providers
 ├── pyproject.toml            # зависимости (uv), ruff, mypy, pytest
 ├── .claude/
 │   ├── settings.json         # разрешения и хуки Claude Code
@@ -115,9 +135,10 @@ introllm-research_helper/
 │   └── pull_request_template.md
 ├── configs/
 │   ├── budgets.yaml          # бюджеты прогона → LoopGuard
-│   └── models.yaml           # роли → модели (пока не используется кодом)
+│   └── models.yaml           # модель ollama и адреса внешних систем
 ├── docs/
 │   ├── HISTORY.md            # история проекта: шаги и решения по этапам
+│   ├── INSTALL.md            # установка и запуск v0 для команды
 │   ├── design-doc.md         # архитектура и экспериментальный дизайн
 │   ├── context/              # краткий контекст, глоссарий, related work
 │   ├── adr/                  # архитектурные решения
@@ -130,19 +151,22 @@ introllm-research_helper/
 │   ├── config.py             # загрузка конфигов
 │   ├── controller/           # FSM-контроллер, LoopGuard
 │   ├── schemas/              # Pydantic-схемы ledger
-│   ├── sources/              # S2, OpenAlex, arXiv + record/replay
+│   ├── sources/              # OpenAlex, arXiv (S2 — позже)
 │   ├── parsing/              # LaTeX, JATS, GROBID, Docling
 │   ├── retrieval/            # BM25, dense, RRF, reranker
 │   ├── agents/               # scope, discovery, asker, expert, critic, writer
 │   ├── verification/         # verifier, аудитор, сверка чисел
 │   ├── ledger/               # хранилище, консолидация, рубрика доказательности
-│   ├── llm/                  # шлюз к LLM (litellm), трассы вызовов
+│   ├── llm/                  # шлюз к LLM (ollama), промпты, JSON-схемы
+│   ├── providers/            # клиент внешних систем (STORM, PaperQA2, OpenScholar)
+│   ├── ui/                   # Gradio-интерфейс
 │   ├── evaluation/           # метрики, судья, статистика
 │   └── render/               # отчёт и список литературы
 ├── tests/
 │   ├── unit/                 # быстрые тесты модулей
 │   └── tooling/              # тесты инфраструктуры: хук, конфиги, контракты репо
-├── baselines/                # B0–B5 (design-doc §8.3)
+├── baselines/                # B0–B6 (design-doc §8.3); storm/, paperqa/, openscholar/ — сервисы
+├── scripts/providers.sh      # установка и запуск внешних систем
 ├── eval/golden/              # FreshSci golden set и шаблон
 ├── experiments/              # результаты прогонов (сырые данные — в .gitignore)
 └── prompts/                  # версионированные промпты
