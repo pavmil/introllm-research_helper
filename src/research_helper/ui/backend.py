@@ -44,6 +44,7 @@ def default_backend(
             question,
             settings,
             llm=OllamaClient(llm_settings),
+            verifier_llm=OllamaClient(config.ollama_verifier) if config.ollama_verifier else None,
             sources=[OpenAlexSource(), ArxivSource()],
             providers=_providers(config, llm_settings),
             guard=LoopGuard(budget),
@@ -61,6 +62,7 @@ def default_backend(
         list_models=probe.list_models,
         provider_status=status,
         default_model=config.ollama.model,
+        verifier_model=config.ollama_verifier.model if config.ollama_verifier else None,
     )
 
 

@@ -150,7 +150,89 @@ def test_run_research_cites_only_verified_claims(prompts: Prompts) -> None:
     assert any("C2" in w for w in result.warnings)
     assert result.usage is not None
     assert result.usage.llm_calls == 5
+    assert result.verifier_model == result.model
+    assert {v.verifier.model for v in result.verifications} == {result.model}
     assert progress[-1].startswith("Готово")
+
+
+def test_dedicated_verifier_routes_claims_and_fails_closed_on_invalid_output(
+    prompts: Prompts,
+) -> None:
+    generator = _llm()
+    judge = ScriptedLLM(
+        {"verifier": [{"label": "SUPPORTS", "confidence": "high", "reason": "stated"}, {}]},
+        model="gpt-oss:20b",
+    )
+    result = run_research(
+        "Does Method X work?",
+        ResearchSettings(),
+        llm=generator,
+        verifier_llm=judge,
+        sources=[FakeSource()],
+        guard=LoopGuard(Budget()),
+        prompts=prompts,
+    )
+
+    assert [prompt for prompt, _ in generator.calls] == [
+        "mvp/planner.v1",
+        "mvp/expert.v1",
+        "mvp/writer.v1",
+    ]
+    assert [prompt for prompt, _ in judge.calls] == ["mvp/verifier.v1"] * 2
+    assert result.verifier_model == judge.model
+    assert {v.verifier.model for v in result.verifications} == {judge.model}
+    assert result.verdicts[1].label is VerificationLabel.NEI
+    assert result.cited_claim_ids == ["C1"]
+
+
+@pytest.mark.parametrize("missing_conditions", [[], ["7B models"]])
+def test_current_verifier_receives_own_abstract_separately_from_citations(
+    repo_root: Path, monkeypatch: pytest.MonkeyPatch, missing_conditions: list[str]
+) -> None:
+    monkeypatch.chdir(repo_root)
+    judge = ScriptedLLM(
+        {
+            "verifier": _verifier,
+            "verifier_scope": [
+                {
+                    "required_conditions": ["7B models"],
+                    "missing_conditions": missing_conditions,
+                },
+            ],
+        },
+        model="gpt-oss:20b",
+    )
+    result = run_research(
+        "Does Method X work?",
+        ResearchSettings(),
+        llm=_llm(),
+        verifier_llm=judge,
+        sources=[FakeSource()],
+        guard=LoopGuard(Budget()),
+    )
+
+    assert [prompt for prompt, _ in judge.calls] == [
+        "mvp/verifier.v1",
+        "mvp/verifier_scope.v1",
+        "mvp/verifier.v1",
+    ]
+    assert "The gain holds for 7B models." not in judge.calls[0][1][-1].content
+    prompt, messages = judge.calls[1]
+    cited, abstract = messages[-1].content.split("<<<SAME_PAPER_ABSTRACT\n")
+    assert "[W1:0:0-0] Method X improves accuracy by 5 points on GSM8K." in cited
+    assert "The gain holds for 7B models." not in cited
+    assert ABSTRACT_1 in abstract
+    assert ABSTRACT_2 not in abstract
+    assert result.claims[0].span_ids == ("W1:0:0-0",)
+    assert result.verifications[0].verifier.prompt_version == prompt
+    assert result.verdicts[1].label is VerificationLabel.NEI
+    if missing_conditions:
+        assert result.verdicts[0].label is VerificationLabel.NEI
+        assert "7B models" in result.verdicts[0].reason
+        assert result.cited_claim_ids == []
+    else:
+        assert result.verdicts[0].label is VerificationLabel.SUPPORTS
+        assert result.cited_claim_ids == ["C1"]
 
 
 def test_run_research_uses_provider_evidence_and_keeps_native_answer(prompts: Prompts) -> None:

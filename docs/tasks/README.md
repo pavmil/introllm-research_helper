@@ -29,6 +29,8 @@
 | [T-0006](0006-drop-biomed-and-fix-data-volumes.md) | Убрать биомед и зафиксировать объёмы данных | agent | done |
 | [T-0007](0007-mvp-pipeline-and-gradio.md) | Первая рабочая версия и Gradio-интерфейс | agent | done |
 | [T-0008](0008-english-search-queries-for-non-english-questions.md) | Английские поисковые запросы для вопросов на русском | agent | todo |
+| [T-0009](0009-local-gpt-oss-verifier.md) | Подключить локальный GPT-OSS для проверки утверждений | agent | done |
+| [T-0010](0010-verifier-study-conditions.md) | Проверять условия эксперимента по аннотации | agent | done |
 
 Задачи людей на неделю 1 — в [плане недели](../plans/week-01.md):
 - ключ S2;

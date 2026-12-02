@@ -10,7 +10,7 @@
 Рабочее название архитектуры — **SciStorm**. Это многоперспективное исследование в стиле [STORM](https://github.com/stanford-oval/storm), в котором каждое утверждение проверяется до того, как попасть в общий *evidence ledger*.
 
 **Статус:** неделя 1 из 12 — разведка и baseline. Есть первая рабочая версия **SciStorm v0** с Gradio-интерфейсом:
-- упрощённый конвейер на локальной модели (ollama, qwen3:8b);
+- конвейер на локальных моделях Ollama: Qwen 3.8 27B Q4_K_M для генерации и GPT-OSS 20B для проверки утверждений;
 - STORM, PaperQA2 и OpenScholar как дополнительные источники фрагментов.
 
 Полная архитектура из design doc ещё впереди.
@@ -107,7 +107,8 @@ cp .env.example .env
 Полная инструкция для новой машины, включая установку ollama и внешних систем, — **[docs/INSTALL.md](docs/INSTALL.md)**. Коротко:
 
 ```bash
-ollama pull qwen3:8b
+ollama pull qwen3.8:27b-q4_K_M
+ollama pull gpt-oss:20b
 ```
 
 ```bash

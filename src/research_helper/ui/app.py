@@ -52,6 +52,7 @@ class UIBackend:
     list_models: Callable[[], list[str]]
     provider_status: Callable[[], dict[str, bool]]
     default_model: str
+    verifier_model: str | None = None
 
 
 Outputs = tuple[Any, ...]
@@ -59,8 +60,7 @@ Outputs = tuple[Any, ...]
 
 def build_app(backend: UIBackend) -> gr.Blocks:
     """Build the Gradio app; call ``.launch()`` on the result to serve it."""
-    models = backend.list_models() or [backend.default_model]
-    default_model = backend.default_model if backend.default_model in models else models[0]
+    models = list(dict.fromkeys([backend.default_model, *backend.list_models()]))
     # Local research tool: no usage analytics sent to Gradio's servers.
     app = gr.Blocks(title="SciStorm — исследование по статьям", analytics_enabled=False)
     with app:
@@ -82,11 +82,16 @@ def build_app(backend: UIBackend) -> gr.Blocks:
         with gr.Accordion("Настройки", open=False):
             with gr.Row():
                 model = gr.Dropdown(
-                    choices=models, value=default_model, label="Модель", allow_custom_value=True
+                    choices=models,
+                    value=backend.default_model,
+                    label="Модель генерации",
+                    allow_custom_value=True,
                 )
                 max_papers = gr.Slider(3, 20, value=8, step=1, label="Статей")
                 perspectives = gr.Slider(1, 4, value=2, step=1, label="Перспектив")
                 questions = gr.Slider(1, 3, value=2, step=1, label="Вопросов на перспективу")
+            if backend.verifier_model:
+                gr.Markdown(f"Проверка утверждений · `{backend.verifier_model}`")
             with gr.Row():
                 providers = gr.CheckboxGroup(
                     choices=[(PROVIDER_LABELS.get(n, n), n) for n in EXTERNAL_PROVIDERS],
@@ -255,7 +260,8 @@ def stats_markdown(result: ResearchResult) -> str:
     usage = result.usage
     accepted = len(result.accepted_claims())
     lines = [
-        f"- Модель: `{result.model}`",
+        f"- Генерация · `{result.model}`",
+        f"- Проверка утверждений · `{result.verifier_model or result.model}`",
         f"- Время: {result.seconds:.0f} с",
         f"- Статей: {len(result.papers)}, фрагментов: {len(result.evidence)}",
         f"- Утверждений: {len(result.claims)}, подтверждено: {accepted}, "

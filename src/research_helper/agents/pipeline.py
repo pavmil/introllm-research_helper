@@ -19,6 +19,7 @@ from research_helper.agents.schemas import (
     ExpertAnswer,
     Perspective,
     ResearchPlan,
+    VerifierScope,
     VerifierVerdict,
     WriterDraft,
     expert_schema,
@@ -53,6 +54,7 @@ ProgressFn = Callable[[str], None]
 _CONFIDENCE_PROB = {"high": 0.9, "medium": 0.7, "low": 0.5}
 """The verifier is an LLM, so its confidence is a coarse label, not a calibrated probability."""
 _MAX_SEARCH_QUERIES = 5
+_MAX_VERIFIER_ABSTRACT_CHARS = 3000  # Leave room for cited passages and reasoning in a 4k window.
 
 
 class ResearchSettings(BaseModel):
@@ -93,6 +95,7 @@ class ResearchResult(BaseModel):
     question: str
     model: str
     settings: ResearchSettings
+    verifier_model: str | None = None
     plan: ResearchPlan | None = None
     papers: list[FoundPaper] = Field(default_factory=list)
     evidence: list[EvidenceSpan] = Field(default_factory=list)
@@ -121,14 +124,18 @@ class Prompts:
     expert: PromptTemplate
     verifier: PromptTemplate
     writer: PromptTemplate
+    verifier_scope: PromptTemplate | None = None
 
     @classmethod
-    def load(cls, version: str = "v1") -> Prompts:
+    def load(cls, version: str | None = None) -> Prompts:
+        """Load current prompts, or one explicit historical version for every role."""
+        common_version = "v1" if version is None else version
         return cls(
-            planner=load_prompt(f"mvp/planner.{version}"),
-            expert=load_prompt(f"mvp/expert.{version}"),
-            verifier=load_prompt(f"mvp/verifier.{version}"),
-            writer=load_prompt(f"mvp/writer.{version}"),
+            planner=load_prompt(f"mvp/planner.{common_version}"),
+            expert=load_prompt(f"mvp/expert.{common_version}"),
+            verifier=load_prompt(f"mvp/verifier.{common_version}"),
+            writer=load_prompt(f"mvp/writer.{common_version}"),
+            verifier_scope=load_prompt("mvp/verifier_scope.v1") if version is None else None,
         )
 
 
@@ -139,6 +146,7 @@ class _Run:
     question: str
     settings: ResearchSettings
     llm: LLMClient
+    verifier_llm: LLMClient
     guard: LoopGuard
     prompts: Prompts
     progress: ProgressFn
@@ -161,6 +169,7 @@ def run_research(
     settings: ResearchSettings,
     *,
     llm: LLMClient,
+    verifier_llm: LLMClient | None = None,
     sources: Sequence[PaperSource],
     providers: Mapping[str, EvidenceProvider] | None = None,
     guard: LoopGuard,
@@ -172,16 +181,24 @@ def run_research(
 
     Budget and loop halts (``AgentHaltError``) are caught here, the only place allowed to, and
     turn into ``result.halted`` with a partial report built from what was verified so far.
+    Without a dedicated verifier client, the generation client also verifies claims.
     """
     started = clock()
+    judge = llm if verifier_llm is None else verifier_llm
     run = _Run(
         question=question.strip(),
         settings=settings,
         llm=llm,
+        verifier_llm=judge,
         guard=guard,
         prompts=prompts or Prompts.load(),
         progress=on_progress or (lambda _message: None),
-        result=ResearchResult(question=question.strip(), model=llm.model, settings=settings),
+        result=ResearchResult(
+            question=question.strip(),
+            model=llm.model,
+            settings=settings,
+            verifier_model=judge.model,
+        ),
         clock=clock,
     )
     draft: WriterDraft | None = None
@@ -211,10 +228,12 @@ def _llm_step[T: BaseModel](
     payload: Mapping[str, str],
     *,
     json_schema: dict[str, object] | None = None,
+    client: LLMClient | None = None,
     **values: str,
 ) -> T:
     run.guard.check_step(step, dict(payload))
-    reply = run.llm.complete_json(
+    client = run.llm if client is None else client
+    reply = client.complete_json(
         prompt.render(**values),
         schema,
         prompt=prompt.name,
@@ -408,25 +427,51 @@ def _to_claim(run: _Run, text: str, span_ids: list[str], perspective_id: str) ->
     )
 
 
-def _verify_claims(run: _Run) -> None:
-    spans = {e.span_id: e.span for e in run.result.evidence}
-    verifier = ModelRef(model=run.llm.model, prompt_version=run.prompts.verifier.name)
-    for claim in run.result.claims:
-        fragments = "\n".join(f"[{sid}] {spans[sid].text}" for sid in claim.span_ids)
-        try:
-            verdict = _llm_step(
+def _verify_claim(run: _Run, claim: Claim, fragments: str) -> tuple[VerifierVerdict, str]:
+    prompt = run.prompts.verifier
+    try:
+        verdict = _llm_step(
+            run,
+            "verify",
+            prompt,
+            VerifierVerdict,
+            {"claim": claim.claim_id},
+            client=run.verifier_llm,
+            claim=claim.text,
+            fragments=fragments,
+        )
+        scope_prompt = run.prompts.verifier_scope
+        if verdict.label == "SUPPORTS" and scope_prompt is not None:
+            prompt = scope_prompt
+            abstract = run.paper_index[claim.paper_id].abstract[:_MAX_VERIFIER_ABSTRACT_CHARS]
+            scope = _llm_step(
                 run,
-                "verify",
-                run.prompts.verifier,
-                VerifierVerdict,
+                "verify_scope",
+                prompt,
+                VerifierScope,
                 {"claim": claim.claim_id},
+                client=run.verifier_llm,
                 claim=claim.text,
                 fragments=fragments,
+                abstract=abstract or "Unavailable.",
             )
-        except LLMOutputError as exc:
-            verdict = VerifierVerdict(
-                label="NEI", confidence="low", reason=f"verifier error: {exc}"
-            )
+            if scope.missing_conditions:
+                reason = "Missing study conditions — " + ", ".join(scope.missing_conditions)
+                verdict = VerifierVerdict(label="NEI", confidence=verdict.confidence, reason=reason)
+    except LLMOutputError as exc:
+        verdict = VerifierVerdict(label="NEI", confidence="low", reason=f"verifier error: {exc}")
+    return verdict, prompt.name
+
+
+def _verify_claims(run: _Run) -> None:
+    spans = {e.span_id: e.span for e in run.result.evidence}
+    model = run.verifier_llm.model
+    if run.result.claims:
+        run.say(f"Проверяю утверждения ({model})…")
+    for claim in run.result.claims:
+        fragments = "\n".join(f"[{sid}] {spans[sid].text}" for sid in claim.span_ids)
+        verdict, prompt = _verify_claim(run, claim, fragments)
+        verifier = ModelRef(model=model, prompt_version=prompt)
         label = VerificationLabel(verdict.label)
         run.result.verdicts.append(
             ClaimVerdict(

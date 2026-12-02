@@ -42,6 +42,13 @@ class VerifierVerdict(_Out):
     reason: str = ""
 
 
+class VerifierScope(_Out):
+    """Audit whether the claim preserves the intervention and study conditions."""
+
+    required_conditions: list[str]
+    missing_conditions: list[str]
+
+
 class ReportSection(_Out):
     heading: str = Field(min_length=1)
     text: str = Field(min_length=1)

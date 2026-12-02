@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 
 import gradio as gr
@@ -75,6 +76,15 @@ def test_build_app_returns_blocks() -> None:
     assert isinstance(build_app(backend), gr.Blocks)
 
 
+def test_generation_default_is_kept_even_if_only_judge_is_installed() -> None:
+    backend, _ = _backend()
+    app = build_app(
+        replace(backend, list_models=lambda: ["gpt-oss:20b"], verifier_model="gpt-oss:20b")
+    )
+    dropdown = next(c for c in app.blocks.values() if isinstance(c, gr.Dropdown))
+    assert dropdown.value == backend.default_model
+
+
 def test_handler_streams_progress_then_fills_outputs() -> None:
     backend, seen = _backend()
     outputs = list(make_handler(backend)("Q?", "qwen3:8b", 5, 2, 1, ["storm"]))
@@ -114,4 +124,5 @@ def test_default_backend_reads_repo_configs(
 ) -> None:
     monkeypatch.chdir(repo_root)
     backend = default_backend()
-    assert backend.default_model == "qwen3:8b"
+    assert backend.default_model == "qwen3.8:27b-q4_K_M"
+    assert backend.verifier_model == "gpt-oss:20b"

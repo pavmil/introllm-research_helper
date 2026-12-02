@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
@@ -25,6 +25,7 @@ class OllamaSettings(BaseModel):
     num_ctx: int = Field(default=16384, gt=0)
     temperature: float = Field(default=0.0, ge=0.0)
     seed: int = 42
+    think: bool | Literal["low", "medium", "high"] = False
     timeout_seconds: float = Field(default=600.0, gt=0)
     embedding_model: str = "nomic-embed-text"
 
@@ -35,12 +36,13 @@ class ModelsConfig(BaseModel):
     model_config = ConfigDict(frozen=True, extra="ignore")
 
     ollama: OllamaSettings = OllamaSettings()
+    ollama_verifier: OllamaSettings | None = None
     providers: dict[str, str] = Field(default_factory=dict)
     """External evidence provider name -> base URL of its local HTTP service."""
 
 
 def load_models_config(path: Path = DEFAULT_MODELS_PATH) -> ModelsConfig:
-    """Load the ``ollama`` and ``providers`` blocks of the models config.
+    """Load the Ollama and provider settings from the models config.
 
     Raises ``ConfigError`` if the file is missing or invalid.
     """

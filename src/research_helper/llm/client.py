@@ -1,8 +1,7 @@
 """LLM gateway: typed JSON completions with one repair attempt (CONTRIBUTING §4.4, ADR-0006).
 
 Agents talk to ``LLMClient`` only. ``OllamaClient`` is the first backend: it asks ollama for
-output constrained by the JSON schema of a Pydantic model and turns off "thinking", so that a
-small local model reliably returns parseable records.
+output constrained by the JSON schema of a Pydantic model and sets the model's thinking mode.
 """
 
 from __future__ import annotations
@@ -169,7 +168,7 @@ class OllamaClient:
             "messages": [m.model_dump() for m in messages],
             "stream": False,
             "format": dict(schema),
-            "think": False,
+            "think": self.settings.think,
             "keep_alive": "30m",
             "options": {
                 "num_ctx": self.settings.num_ctx,

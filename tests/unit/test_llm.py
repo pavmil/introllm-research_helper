@@ -80,6 +80,20 @@ def test_complete_json_repairs_once() -> None:
 
 
 @respx.mock
+def test_complete_json_uses_gpt_oss_effort_and_final_content() -> None:
+    route = respx.post(f"{BASE}/api/chat").respond(
+        json={"message": {"thinking": "2 + 2", "content": '{"answer": 4}'}}
+    )
+    client = OllamaClient(OllamaSettings(base_url=BASE, model="gpt-oss:20b", think="low"))
+
+    result = client.complete_json(MESSAGES, Answer, prompt="test.v1")
+
+    assert json.loads(route.calls.last.request.content)["think"] == "low"
+    assert result.value.answer == 4
+    assert result.model == "gpt-oss:20b"
+
+
+@respx.mock
 def test_complete_json_raises_after_failed_repair() -> None:
     respx.post(f"{BASE}/api/chat").mock(return_value=_reply('{"answer": "four"}'))
     with pytest.raises(LLMOutputError, match="invalid after repair"):

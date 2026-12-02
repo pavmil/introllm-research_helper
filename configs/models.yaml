@@ -2,8 +2,8 @@
 # Правило: в одном сравнении все системы используют одинаковые модели на одинаковых ролях,
 # а судья для оценки — модель другого семейства (design-doc §8.5).
 #
-# Блоки `ollama` и `providers` загружаются кодом (research_helper.config.load_models_config,
-# T-0007). Блок `roles` пока не используется: в первой версии все роли идут на `ollama.model`.
+# Код загружает `ollama`, `ollama_verifier` и `providers`. Блоки `roles` и `verifier`
+# зарезервированы для ролей из design-doc.
 
 roles:
   scope: null
@@ -19,16 +19,21 @@ roles:
 verifier:
   model: null        # NLI-модель (DeBERTa-класс), см. design-doc §7
 
-# Локальная модель для всех ролей первой версии (ADR-0006). Поменять модель: `ollama pull <имя>`
-# и строка `model` ниже.
+# Локальная модель для планирования, экспертов и отчёта (ADR-0006).
 ollama:
   base_url: http://localhost:11434
-  model: qwen3:8b
+  model: qwen3.8:27b-q4_K_M
   num_ctx: 16384          # окно контекста; по умолчанию ollama даёт меньше и молча обрезает промпт
   temperature: 0.0
   seed: 42
   timeout_seconds: 600
   embedding_model: nomic-embed-text   # нужен только PaperQA2
+
+# Проверка утверждений по фрагментам перед отчётом. null использует модель генерации.
+ollama_verifier:
+  model: gpt-oss:20b
+  think: low
+  num_ctx: 4096
 
 # Внешние системы-источники доказательств. Каждая работает как локальный HTTP-сервис в своём
 # окружении (`make providers`), см. docs/INSTALL.md.

@@ -9,7 +9,7 @@
 
 ## Где мы сейчас
 
-- **Этап:** 3 — первая рабочая версия. SciStorm v0 с Gradio-интерфейсом в ветке `feat/mvp-gradio` ([T-0007](tasks/0007-mvp-pipeline-and-gradio.md)): ядро на локальной qwen3:8b + STORM, PaperQA2 и OpenScholar как поставщики фрагментов. Установка — [INSTALL.md](INSTALL.md).
+- **Этап:** 3 — первая рабочая версия. SciStorm v0 с Gradio-интерфейсом в ветке `feat/mvp-gradio` ([T-0007](tasks/0007-mvp-pipeline-and-gradio.md)). В [T-0009](tasks/0009-local-gpt-oss-verifier.md) добавлена конфигурация с Qwen 3.8 27B Q4_K_M и отдельным GPT-OSS 20B для проверки. Установка — [INSTALL.md](INSTALL.md).
 - **Команда:** Павел, Анна, Максим, Захар. Роли — в [README](../README.md#команда).
 - **Данные:** домен ML/NLP без биомеда, 1 087 вопросов и ~2 200 статей ([ADR-0005](adr/0005-drop-biomed-and-data-volumes.md)).
 - **Следующий шаг:**
@@ -243,3 +243,23 @@
 - найдено зависание ollama при запросе с другим `num_ctx`.
 
 **Ссылки:** [T-0007](tasks/0007-mvp-pipeline-and-gradio.md), [ADR-0007](adr/0007-external-systems-as-evidence-providers.md), [INSTALL.md](INSTALL.md), [baselines/README.md](../baselines/README.md).
+
+### 2026-12-01 · GPT-OSS для проверки утверждений
+
+Qwen 3.8 27B Q4_K_M генерирует план, кандидатов и отчёт. GPT-OSS 20B проверяет кандидатов по указанным фрагментам. Модель проверки видна в Gradio и сохраняется в `Verification.verifier`.
+
+Линтер, типизация и 121 тест прошли. На M5 Pro / 48 ГБ запущены локальные Ollama и Gradio. Клиенты поиска вернули статьи из OpenAlex и arXiv. Проверка генерации и вердиктов на этом Mac зависит от окончания загрузки весов.
+
+[T-0009](tasks/0009-local-gpt-oss-verifier.md) · [ADR-0008](adr/0008-separate-ollama-verifier.md) · [Установка](INSTALL.md)
+
+### 2026-12-02 · Первый прогон Qwen 3.8 и GPT-OSS
+
+Сквозной прогон Gradio на M5 Pro / 48 ГБ занял 121 с при одной перспективе и одном вопросе. Из 4 кандидатов GPT-OSS подтвердил 3, все они вошли в отчёт. В отдельной проверке модель выдала ожидаемые `SUPPORTS`, `REFUTES` и `NEI`. Ollama поочерёдно загружала обе модели на GPU. В этом прогоне arXiv вернул HTTP 403, статьи пришли через OpenAlex.
+
+[T-0009](tasks/0009-local-gpt-oss-verifier.md)
+
+### 2026-12-02 · Проверка условий эксперимента
+
+На подтверждённые по цитатам кандидаты добавлена проверка по аннотации той же статьи. В повторном демо пропущенная дистилляция в C1 привела к `NEI`. Прогон занял 133 с, из четырёх кандидатов в отчёт вошли два. `make check` прошёл, 123 теста.
+
+[T-0010](tasks/0010-verifier-study-conditions.md) · [ADR-0009](adr/0009-audit-study-conditions.md)
