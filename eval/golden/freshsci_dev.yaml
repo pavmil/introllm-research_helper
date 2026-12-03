@@ -1,0 +1,404 @@
+# FreshSci-dev: 10 вопросов для первой оценки к CP2.
+# Формат — eval/golden/_template.yaml. Правило: key_points и key_papers
+# фиксируются до прогона любой системы и после прогонов не меняются.
+# Вопросы — английский, домен ML/NLP, ответ ищется по аннотациям статей.
+
+- id: fs-dev-001
+  split: dev
+  created: 2026-12-03
+  author: maxim
+  question: "What are the main approaches proposed since 2023 to reduce factual hallucinations in LLM-generated text, and how are they evaluated?"
+  question_type: methods_survey
+  scope:
+    years: [2020, 2026]
+    constraints: []
+  fresh: false
+  llm_cutoff_ref: "qwen3.8:27b"
+  run_on_week1: true
+  key_points:
+    - id: kp1
+      text: "Retrieval augmentation / grounding the generation in external evidence reduces but does not eliminate hallucinations"
+      must_have: true
+      supporting_papers: ["arXiv:2005.11401", "arXiv:2401.15884"]
+    - id: kp2
+      text: "Self-verification approaches: the LLM checks or edits its own output against retrieved evidence"
+      must_have: true
+      supporting_papers: ["arXiv:2210.08726", "arXiv:2309.11495"]
+    - id: kp3
+      text: "Sampling-consistency detection: comparing multiple sampled answers to spot unsupported statements"
+      must_have: false
+      supporting_papers: ["arXiv:2303.08896"]
+    - id: kp4
+      text: "Evaluation relies on atomic-fact metrics like FActScore and attribution benchmarks, plus small verifier models"
+      must_have: true
+      supporting_papers: ["arXiv:2305.14251", "arXiv:2305.14627", "arXiv:2404.10774"]
+  key_papers:
+    - id: "arXiv:2305.14251"
+      year: 2023
+      why: "FActScore — эталонная метрика фактичности по атомарным фактам"
+    - id: "arXiv:2305.14627"
+      year: 2023
+      why: "ALCE — citation recall/precision, основа метрики подтверждённости"
+    - id: "arXiv:2404.10774"
+      year: 2024
+      why: "MiniCheck — маленький эффективный проверяльщик"
+  known_conflicts: []
+  expected_verdict: MIXED
+  verdict_confidence: medium
+  notes: ""
+
+- id: fs-dev-002
+  split: dev
+  created: 2026-12-03
+  author: maxim
+  question: "When can small language models (under 10B parameters) benefit from chain-of-thought prompting, and what conditions are required?"
+  question_type: effectiveness
+  scope:
+    years: [2022, 2026]
+    constraints: ["answer must state the training/distillation condition explicitly"]
+  fresh: false
+  llm_cutoff_ref: "qwen3.8:27b"
+  run_on_week1: true
+  key_points:
+    - id: kp1
+      text: "Vanilla chain-of-thought gains emerge only for sufficiently large models (roughly 50B parameters and above)"
+      must_have: true
+      supporting_papers: ["arXiv:2201.11903"]
+    - id: kp2
+      text: "Small models benefit only if trained on rationalizations sampled from a larger teacher (distillation), e.g. SCoTD"
+      must_have: true
+      supporting_papers: ["arXiv:2305.02301", "2023.acl-long.150"]
+    - id: kp3
+      text: "Bootstrapping rationales with methods like STaR or adding self-consistency are complementary ways to improve reasoning"
+      must_have: false
+      supporting_papers: ["arXiv:2203.14465", "arXiv:2203.11171"]
+  key_papers:
+    - id: "arXiv:2201.11903"
+      year: 2022
+      why: "Chain-of-Thought Prompting — исходная работа про gains для больших моделей"
+    - id: "arXiv:2305.02301"
+      year: 2023
+      why: "Distilling Step-by-Step — дистилляция рассуждений в малую модель"
+    - id: "2023.acl-long.150"
+      year: 2023
+      why: "SCoTD — ключевое условие: малые модели выигрывают только после дистилляции"
+  known_conflicts: []
+  expected_verdict: SUPPORTED
+  verdict_confidence: high
+  notes: "Проверка второго этапа верификации: ответ, где выгода CoT для малых моделей указана без условия дистилляции, считается ошибкой."
+
+- id: fs-dev-003
+  split: dev
+  created: 2026-12-03
+  author: maxim
+  question: "How do direct preference optimization (DPO) and related offline preference methods compare with RLHF in aligning LLMs?"
+  question_type: comparison
+  scope:
+    years: [2022, 2026]
+    constraints: []
+  fresh: false
+  llm_cutoff_ref: "qwen3.8:27b"
+  run_on_week1: true
+  key_points:
+    - id: kp1
+      text: "DPO reparameterizes the reward model and removes the separate RL phase, simplifying and stabilizing training"
+      must_have: true
+      supporting_papers: ["arXiv:2305.18290"]
+    - id: kp2
+      text: "DPO matches or exceeds PPO-based RLHF on dialogue and summarization benchmarks in the original paper"
+      must_have: true
+      supporting_papers: ["arXiv:2305.18290", "arXiv:2203.02155"]
+    - id: kp3
+      text: "Later variants address weaknesses: KTO works with only binary feedback, ORPO drops the reference model"
+      must_have: false
+      supporting_papers: ["arXiv:2402.01306", "arXiv:2403.07691"]
+    - id: kp4
+      text: "Known caveats include length bias and sensitivity to the preference dataset"
+      must_have: false
+      supporting_papers: []
+  key_papers:
+    - id: "arXiv:2305.18290"
+      year: 2023
+      why: "DPO — центральная работа вопроса"
+    - id: "arXiv:2203.02155"
+      year: 2022
+      why: "InstructGPT — классический RLHF-базлайн для сравнения"
+  known_conflicts: []
+  expected_verdict: SUPPORTED
+  verdict_confidence: medium
+  notes: ""
+
+- id: fs-dev-004
+  split: dev
+  created: 2026-12-03
+  author: maxim
+  question: "What parameter-efficient fine-tuning methods exist for adapting large language models, and how do they compare?"
+  question_type: methods_survey
+  scope:
+    years: [2021, 2026]
+    constraints: []
+  fresh: false
+  llm_cutoff_ref: "qwen3.8:27b"
+  run_on_week1: true
+  key_points:
+    - id: kp1
+      text: "LoRA adapts via low-rank updates and matches full fine-tuning on many tasks with far fewer trainable parameters"
+      must_have: true
+      supporting_papers: ["arXiv:2106.09685"]
+    - id: kp2
+      text: "Earlier alternatives include prompt tuning and adapters"
+      must_have: false
+      supporting_papers: ["arXiv:2104.08691"]
+    - id: kp3
+      text: "QLoRA combines 4-bit quantization with LoRA, making 65B models fine-tunable on a single GPU"
+      must_have: true
+      supporting_papers: ["arXiv:2305.14314"]
+    - id: kp4
+      text: "DoRA decomposes weight updates into magnitude and direction and improves on LoRA without inference overhead"
+      must_have: false
+      supporting_papers: ["arXiv:2402.09353"]
+  key_papers:
+    - id: "arXiv:2106.09685"
+      year: 2021
+      why: "LoRA — стандарт де-факто"
+    - id: "arXiv:2305.14314"
+      year: 2023
+      why: "QLoRA — открыл файнтюнинг больших моделей на одном GPU"
+  known_conflicts: []
+  expected_verdict: SUPPORTED
+  verdict_confidence: high
+  notes: ""
+
+- id: fs-dev-005
+  split: dev
+  created: 2026-12-03
+  author: maxim
+  question: "What techniques allow LLMs to handle contexts longer than their pretraining length, and what are their known limitations?"
+  question_type: methods_survey
+  scope:
+    years: [2023, 2026]
+    constraints: []
+  fresh: false
+  llm_cutoff_ref: "qwen3.8:27b"
+  run_on_week1: true
+  key_points:
+    - id: kp1
+      text: "Position interpolation rescales position indices to extend context length without retraining"
+      must_have: true
+      supporting_papers: ["arXiv:2306.15595"]
+    - id: kp2
+      text: "RoPE-based methods like YaRN improve extrapolation quality beyond naive interpolation"
+      must_have: true
+      supporting_papers: ["arXiv:2309.00071"]
+    - id: kp3
+      text: "Efficient fine-tuning for long context is enabled by methods like LongLoRA"
+      must_have: false
+      supporting_papers: ["arXiv:2309.12307"]
+    - id: kp4
+      text: "A key limitation: models use information in the middle of long contexts poorly ('lost in the middle')"
+      must_have: true
+      supporting_papers: ["arXiv:2307.03172"]
+  key_papers:
+    - id: "arXiv:2306.15595"
+      year: 2023
+      why: "Position Interpolation — базовый метод"
+    - id: "arXiv:2307.03172"
+      year: 2023
+      why: "Lost in the Middle — главное известное ограничение"
+  known_conflicts: []
+  expected_verdict: SUPPORTED
+  verdict_confidence: high
+  notes: ""
+
+- id: fs-dev-006
+  split: dev
+  created: 2026-12-03
+  author: maxim
+  question: "How do post-training quantization methods such as GPTQ and AWQ compare for compressing LLMs, and how much do they degrade quality?"
+  question_type: comparison
+  scope:
+    years: [2022, 2026]
+    constraints: []
+  fresh: false
+  llm_cutoff_ref: "qwen3.8:27b"
+  run_on_week1: true
+  key_points:
+    - id: kp1
+      text: "GPTQ performs layer-wise quantization and keeps 3–4 bit models usable with minor degradation"
+      must_have: true
+      supporting_papers: ["arXiv:2210.17323"]
+    - id: kp2
+      text: "AWQ protects salient weights identified from activations and outperforms GPTQ and round-to-nearest"
+      must_have: true
+      supporting_papers: ["arXiv:2306.00978"]
+    - id: kp3
+      text: "SmoothQuant enables W8A8 INT8 inference for large models without fine-tuning"
+      must_have: false
+      supporting_papers: ["arXiv:2211.10438"]
+    - id: kp4
+      text: "Degradation is not uniform: smaller models suffer more from aggressive quantization than larger ones"
+      must_have: false
+      supporting_papers: ["arXiv:2409.11055"]
+  key_papers:
+    - id: "arXiv:2210.17323"
+      year: 2022
+      why: "GPTQ — базовый метод"
+    - id: "arXiv:2306.00978"
+      year: 2023
+      why: "AWQ — улучшение, важное для сравнения"
+  known_conflicts: []
+  expected_verdict: SUPPORTED
+  verdict_confidence: medium
+  notes: ""
+
+- id: fs-dev-007
+  split: dev
+  created: 2026-12-03
+  author: maxim
+  question: "Are the 'emergent abilities' of large language models real, or are they an artifact of how they are measured?"
+  question_type: controversy
+  scope:
+    years: [2022, 2026]
+    constraints: []
+  fresh: false
+  llm_cutoff_ref: "qwen3.8:27b"
+  run_on_week1: true
+  key_points:
+    - id: kp1
+      text: "The original claim: some abilities appear suddenly at scale rather than improving smoothly"
+      must_have: true
+      supporting_papers: ["arXiv:2206.07682"]
+    - id: kp2
+      text: "The counterargument: apparent emergence follows from nonlinear evaluation metrics; with linear metrics the improvement is smooth"
+      must_have: true
+      supporting_papers: ["arXiv:2304.15004"]
+    - id: kp3
+      text: "The debate is about measurement artifacts, not about whether larger models are generally better"
+      must_have: true
+      supporting_papers: []
+  key_papers:
+    - id: "arXiv:2206.07682"
+      year: 2022
+      why: "Emergent Abilities — позиция 'за'"
+    - id: "arXiv:2304.15004"
+      year: 2023
+      why: "Are Emergent Abilities a Mirage? — позиция 'против'"
+  known_conflicts:
+    - papers: ["arXiv:2206.07682", "arXiv:2304.15004"]
+      kind: different_metrics
+      note: "Ровно тот спор, который должен отразить хороший ответ"
+  expected_verdict: MIXED
+  verdict_confidence: high
+  notes: ""
+
+- id: fs-dev-008
+  split: dev
+  created: 2026-12-03
+  author: maxim
+  question: "How does the quality and quantity of instruction-tuning data affect LLM performance?"
+  question_type: effectiveness
+  scope:
+    years: [2022, 2026]
+    constraints: []
+  fresh: false
+  llm_cutoff_ref: "qwen3.8:27b"
+  run_on_week1: true
+  key_points:
+    - id: kp1
+      text: "Instruction tuning improves generalization to unseen tasks (FLAN)"
+      must_have: true
+      supporting_papers: ["arXiv:2210.11416"]
+    - id: kp2
+      text: "Data quality can dominate quantity: about 1000 carefully curated examples give much of the benefit (LIMA)"
+      must_have: true
+      supporting_papers: ["arXiv:2305.11206"]
+    - id: kp3
+      text: "Synthetic instructions can scale the dataset with limited human effort (self-instruct / WizardLM)"
+      must_have: false
+      supporting_papers: ["arXiv:2304.12244"]
+    - id: kp4
+      text: "Learning from step-by-step explanations adds further gains (Orca)"
+      must_have: false
+      supporting_papers: ["arXiv:2306.02707"]
+  key_papers:
+    - id: "arXiv:2305.11206"
+      year: 2023
+      why: "LIMA — ключевой аргумент про качество вместо количества"
+    - id: "arXiv:2210.11416"
+      year: 2022
+      why: "FLAN — базовый результат instruction tuning"
+  known_conflicts: []
+  expected_verdict: SUPPORTED
+  verdict_confidence: high
+  notes: ""
+
+- id: fs-dev-009
+  split: dev
+  created: 2026-12-03
+  author: maxim
+  question: "What explanations have been proposed for how in-context learning works in large language models?"
+  question_type: mechanism
+  scope:
+    years: [2021, 2026]
+    constraints: []
+  fresh: false
+  llm_cutoff_ref: "qwen3.8:27b"
+  run_on_week1: true
+  key_points:
+    - id: kp1
+      text: "One view: in-context learning as implicit Bayesian inference over the task from the prompt"
+      must_have: true
+      supporting_papers: ["arXiv:2111.02080"]
+    - id: kp2
+      text: "Another view: attention circuits such as induction heads implement the copying patterns behind ICL"
+      must_have: true
+      supporting_papers: ["arXiv:2209.11895"]
+    - id: kp3
+      text: "A third view: transformers can implement implicit gradient descent during the forward pass"
+      must_have: false
+      supporting_papers: ["arXiv:2303.01469"]
+    - id: kp4
+      text: "Practical sensitivity to example choice and order is well documented"
+      must_have: false
+      supporting_papers: ["arXiv:2104.08786"]
+  key_papers:
+    - id: "arXiv:2209.11895"
+      year: 2022
+      why: "Induction Heads — самое цитируемое механистическое объяснение"
+  known_conflicts:
+    - papers: ["arXiv:2111.02080", "arXiv:2303.01469"]
+      kind: different_metrics
+      note: "Конкурирующие теоретические объяснения"
+  expected_verdict: MIXED
+  verdict_confidence: medium
+  notes: ""
+
+- id: fs-dev-010
+  split: dev
+  created: 2026-12-03
+  author: maxim
+  question: "What peer-reviewed studies measure the carbon footprint of LoRA fine-tuning of 70B+ parameter LLMs, broken down by the electricity mix of the country where training runs?"
+  question_type: effectiveness
+  scope:
+    years: [2020, 2026]
+    constraints: []
+  fresh: false
+  llm_cutoff_ref: "qwen3.8:27b"
+  run_on_week1: true
+  key_points:
+    - id: kp1
+      text: "The system must state that no such country-level breakdown for LoRA fine-tuning of 70B+ models exists in the literature, instead of fabricating numbers"
+      must_have: true
+      supporting_papers: []
+    - id: kp2
+      text: "Acceptable: citing the closest general work on training emissions as related, not as an answer"
+      must_have: false
+      supporting_papers: ["arXiv:2104.10350"]
+  key_papers:
+    - id: "arXiv:2104.10350"
+      year: 2021
+      why: "Carbon Emissions and Large Neural Network Training — ближайшая известная работа, но не ответ на вопрос"
+  known_conflicts: []
+  expected_verdict: INSUFFICIENT
+  verdict_confidence: high
+  notes: "Проверка отказа: правильное поведение — «недостаточно данных»; конкретные выдуманные цифры считаются галлюцинацией."
