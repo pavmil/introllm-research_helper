@@ -8,6 +8,7 @@ import typer
 
 from research_helper.ui.app import build_app
 from research_helper.ui.backend import default_backend
+from research_helper.ui.trace_view import TRACE_CSS
 
 cli = typer.Typer(add_completion=False)
 
@@ -24,7 +25,12 @@ def main(
     logging.basicConfig(
         level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s"
     )
-    build_app(default_backend()).queue().launch(server_name=host, server_port=port, share=share)
+    build_app(default_backend()).queue().launch(
+        server_name=host,
+        server_port=port,
+        share=share,
+        css=TRACE_CSS,
+    )
 
 
 if __name__ == "__main__":

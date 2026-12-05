@@ -47,6 +47,7 @@ from research_helper.schemas.ledger import (
     VerificationLabel,
 )
 from research_helper.sources.base import FoundPaper, PaperSource, merge_found, rank_papers
+from research_helper.telemetry.tracing import observe
 
 logger = logging.getLogger(__name__)
 
@@ -205,15 +206,27 @@ def run_research(
     try:
         plan = _plan(run)
         run.result.plan = plan
-        _discover(run, plan, sources)
-        _collect_evidence(run, providers or {})
-        _extract_claims(run, plan)
-        _verify_claims(run)
+        with observe("phase", "Поиск статей") as span:
+            _discover(run, plan, sources)
+            span.set_attribute("scistorm.output_ids", tuple(run.paper_index))
+        with observe("phase", "Сбор фрагментов") as span:
+            _collect_evidence(run, providers or {})
+            span.set_attribute("scistorm.output_ids", tuple(e.span_id for e in run.result.evidence))
+        with observe("phase", "Извлечение утверждений") as span:
+            _extract_claims(run, plan)
+            span.set_attribute("scistorm.output_ids", tuple(c.claim_id for c in run.result.claims))
+        with observe("phase", "Проверка утверждений"):
+            _verify_claims(run)
         draft = _write(run, plan)
     except AgentHaltError as exc:
         run.result.halted = str(exc)
+        with observe("phase", "Остановка LoopGuard") as span:
+            span.set_attribute("scistorm.halt_type", type(exc).__name__)
+            span.set_attribute("scistorm.decision_reason", str(exc))
         run.warn(f"прогон остановлен LoopGuard: {exc}")
-    _render(run, draft)
+    with observe("phase", "Рендеринг отчёта") as span:
+        _render(run, draft)
+        span.set_attribute("scistorm.input_ids", tuple(run.result.cited_claim_ids))
     run.result.usage = guard.usage()
     run.result.seconds = clock() - started
     run.say(f"Готово за {run.result.seconds:.0f} с")
@@ -231,15 +244,29 @@ def _llm_step[T: BaseModel](
     client: LLMClient | None = None,
     **values: str,
 ) -> T:
-    run.guard.check_step(step, dict(payload))
     client = run.llm if client is None else client
-    reply = client.complete_json(
-        prompt.render(**values),
-        schema,
-        prompt=prompt.name,
-        json_schema=json_schema if json_schema is not None else wire_schema(schema),
-    )
-    run.guard.record_llm_call(tokens=reply.tokens, cost_usd=0.0)
+    with observe(
+        "invoke_agent",
+        step,
+        attributes={
+            "gen_ai.request.model": client.model,
+            "gen_ai.prompt.name": prompt.name,
+            "scistorm.prompt_version": prompt.name,
+        },
+    ) as span:
+        run.guard.check_step(step, dict(payload))
+        reply = client.complete_json(
+            prompt.render(**values),
+            schema,
+            prompt=prompt.name,
+            json_schema=json_schema if json_schema is not None else wire_schema(schema),
+        )
+        span.set_attribute("gen_ai.usage.input_tokens", reply.prompt_tokens)
+        span.set_attribute("gen_ai.usage.output_tokens", reply.completion_tokens)
+        span.set_attribute("gen_ai.response.model", reply.model)
+        span.set_attribute("scistorm.repaired", reply.repaired)
+        if not reply.usage_recorded:
+            run.guard.record_llm_call(tokens=reply.tokens, cost_usd=0.0)
     run.result.traces.append(
         StepTrace(
             step=step,
@@ -294,7 +321,12 @@ def _discover(run: _Run, plan: ResearchPlan, sources: Sequence[PaperSource]) -> 
             run.guard.check_step("search", {"source": source.name, "query": query})
             run.say(f"Ищу в {source.name}: «{query}»")
             try:
-                hits += source.search(query, run.settings.results_per_query)
+                with observe("execute_tool", f"search.{source.name}") as span:
+                    found = source.search(query, run.settings.results_per_query)
+                    span.set_attribute(
+                        "scistorm.output_ids", tuple(p.paper.paper_id for p in found)
+                    )
+                    hits += found
             except SourceError as exc:
                 run.warn(f"{source.name} не ответил на «{query}»: {exc}")
     ranked = rank_papers(merge_found(hits), run.question)[: run.settings.max_papers]
@@ -314,7 +346,9 @@ def _collect_evidence(run: _Run, providers: Mapping[str, EvidenceProvider]) -> N
         run.guard.check_step("provider", {"name": name})
         run.say(f"Спрашиваю {name}… (это может занять несколько минут)")
         try:
-            reply = provider.collect(run.question, run.result.papers)
+            with observe("execute_tool", f"collect.{name}") as span:
+                reply = provider.collect(run.question, run.result.papers)
+                span.set_attribute("scistorm.output_count", len(reply.passages))
         except SourceError as exc:
             run.warn(f"{name}: {exc}")
             continue
@@ -470,7 +504,16 @@ def _verify_claims(run: _Run) -> None:
         run.say(f"Проверяю утверждения ({model})…")
     for claim in run.result.claims:
         fragments = "\n".join(f"[{sid}] {spans[sid].text}" for sid in claim.span_ids)
-        verdict, prompt = _verify_claim(run, claim, fragments)
+        with observe(
+            "phase",
+            f"Проверка {claim.claim_id}",
+            attributes={
+                "scistorm.input_ids": (claim.claim_id, *claim.span_ids),
+            },
+        ) as span:
+            verdict, prompt = _verify_claim(run, claim, fragments)
+            span.set_attribute("scistorm.eval.label", verdict.label)
+            span.set_attribute("scistorm.eval.confidence", verdict.confidence)
         verifier = ModelRef(model=model, prompt_version=prompt)
         label = VerificationLabel(verdict.label)
         run.result.verdicts.append(

@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+from os import getenv
 from pathlib import Path
+
+import httpx
 
 from research_helper.agents.pipeline import (
     ProgressFn,
@@ -19,10 +22,13 @@ from research_helper.config import (
     load_models_config,
 )
 from research_helper.controller.loop_guard import LoopGuard
-from research_helper.llm.client import OllamaClient
+from research_helper.llm.client import LLMClient, OllamaClient
+from research_helper.llm.gateway import FallbackLLM
+from research_helper.llm.openrouter import OpenRouterClient
 from research_helper.providers.base import HttpEvidenceProvider
 from research_helper.sources.arxiv import ArxivSource
 from research_helper.sources.openalex import OpenAlexSource
+from research_helper.telemetry.history import TraceHistory
 from research_helper.ui.app import UIBackend
 
 UI_BUDGET_PROFILE = "ui"
@@ -40,16 +46,20 @@ def default_backend(
         question: str, settings: ResearchSettings, model: str, on_progress: ProgressFn
     ) -> ResearchResult:
         llm_settings = config.ollama.model_copy(update={"model": model or config.ollama.model})
-        return run_research(
-            question,
-            settings,
-            llm=OllamaClient(llm_settings),
-            verifier_llm=OllamaClient(config.ollama_verifier) if config.ollama_verifier else None,
-            sources=[OpenAlexSource(), ArxivSource()],
-            providers=_providers(config, llm_settings),
-            guard=LoopGuard(budget),
-            on_progress=on_progress,
-        )
+        guard = LoopGuard(budget)
+        with httpx.Client() as remote_http:
+            return run_research(
+                question,
+                settings,
+                llm=_llm_client(config, llm_settings, guard, remote_http),
+                verifier_llm=_llm_client(config, config.ollama_verifier, guard, remote_http)
+                if config.ollama_verifier
+                else None,
+                sources=[OpenAlexSource(), ArxivSource()],
+                providers=_providers(config, llm_settings),
+                guard=guard,
+                on_progress=on_progress,
+            )
 
     def status() -> dict[str, bool]:
         return {
@@ -63,8 +73,24 @@ def default_backend(
         provider_status=status,
         default_model=config.ollama.model,
         verifier_model=config.ollama_verifier.model if config.ollama_verifier else None,
+        history=TraceHistory(),
     )
 
 
 def _providers(config: ModelsConfig, llm: OllamaSettings) -> dict[str, HttpEvidenceProvider]:
     return {name: HttpEvidenceProvider(name, url, llm) for name, url in config.providers.items()}
+
+
+def _llm_client(
+    config: ModelsConfig, settings: OllamaSettings, guard: LoopGuard, http: httpx.Client
+) -> LLMClient:
+    local = OllamaClient(settings)
+    model = config.openrouter_models.get(settings.model)
+    if not model:
+        return local
+
+    def backup() -> LLMClient | None:
+        key = getenv("OPENROUTER_API_KEY", "").strip()
+        return OpenRouterClient(model, settings, key, guard, http=http) if key else None
+
+    return FallbackLLM(local, backup, guard)

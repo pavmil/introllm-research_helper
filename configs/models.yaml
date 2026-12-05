@@ -2,7 +2,7 @@
 # Правило: в одном сравнении все системы используют одинаковые модели на одинаковых ролях,
 # а судья для оценки — модель другого семейства (design-doc §8.5).
 #
-# Код загружает `ollama`, `ollama_verifier` и `providers`. Блоки `roles` и `verifier`
+# Код загружает `ollama`, `ollama_verifier`, `openrouter_models` и `providers`. Блоки `roles` и `verifier`
 # зарезервированы для ролей из design-doc.
 
 roles:
@@ -34,6 +34,12 @@ ollama_verifier:
   model: gpt-oss:20b
   think: low
   num_ctx: 4096
+
+# Резерв используется только при наличии OPENROUTER_API_KEY в окружении и точном
+# совпадении локального тега. У провайдера может отличаться квантизация модели.
+openrouter_models:
+  qwen3.8:27b-q4_K_M: qwen/qwen3.8-27b
+  gpt-oss:20b: openai/gpt-oss-20b
 
 # Внешние системы-источники доказательств. Каждая работает как локальный HTTP-сервис в своём
 # окружении (`make providers`), см. docs/INSTALL.md.

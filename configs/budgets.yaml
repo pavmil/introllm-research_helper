@@ -27,7 +27,7 @@ ui:
   max_steps: 200
   max_llm_calls: 150
   max_tokens: 2000000
-  max_cost_usd: 1.0         # локальные модели бесплатны; лимит нужен только Budget
+  max_cost_usd: 1.0         # сообщённые провайдером расходы резервного API за прогон
   max_wall_seconds: 3600
   max_repeats: 2
   max_no_progress_steps: 30

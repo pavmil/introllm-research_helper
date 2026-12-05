@@ -1,7 +1,7 @@
 """Single LLM gateway: typed JSON completions with one repair attempt, token accounting.
 
-The first backend is ollama for local models (ADR-0006); litellm for API models comes later
-behind the same ``LLMClient`` protocol.
+The MVP uses native Ollama for local models and can fall back to OpenRouter behind the
+same ``LLMClient`` protocol.
 """
 
 from research_helper.llm.client import ChatMessage, LLMClient, LLMResult, OllamaClient

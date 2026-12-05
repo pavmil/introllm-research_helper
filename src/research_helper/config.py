@@ -37,6 +37,8 @@ class ModelsConfig(BaseModel):
 
     ollama: OllamaSettings = OllamaSettings()
     ollama_verifier: OllamaSettings | None = None
+    openrouter_models: dict[str, str] = Field(default_factory=dict)
+    """Explicit local Ollama tag -> OpenRouter model ID."""
     providers: dict[str, str] = Field(default_factory=dict)
     """External evidence provider name -> base URL of its local HTTP service."""
 

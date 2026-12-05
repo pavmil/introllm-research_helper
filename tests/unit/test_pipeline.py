@@ -19,6 +19,8 @@ from research_helper.llm.fake import ScriptedLLM
 from research_helper.providers import EvidenceSpan, ProviderPassage, ProviderReply
 from research_helper.schemas.ledger import Paper, Span, VerificationLabel
 from research_helper.sources import FoundPaper
+from research_helper.telemetry.history import summarize
+from research_helper.telemetry.tracing import TraceCapture, TraceRecord
 
 ABSTRACT_1 = "Method X improves accuracy by 5 points on GSM8K. The gain holds for 7B models."
 ABSTRACT_2 = "Method X does not help on code tasks in our experiments."
@@ -153,6 +155,28 @@ def test_run_research_cites_only_verified_claims(prompts: Prompts) -> None:
     assert result.verifier_model == result.model
     assert {v.verifier.model for v in result.verifications} == {result.model}
     assert progress[-1].startswith("Готово")
+
+
+def test_pipeline_traces_search_failure_and_claim_verdicts(prompts: Prompts) -> None:
+    traces: list[TraceRecord] = []
+    with TraceCapture("session", traces.append).turn("generator"):
+        run_research(
+            "Does Method X work?",
+            ResearchSettings(),
+            llm=_llm(),
+            sources=[FakeSource(fail_on="method x code")],
+            guard=LoopGuard(Budget()),
+            prompts=prompts,
+        )
+
+    trace = traces[-1]
+    metrics = summarize([trace])
+    assert metrics.failed_runs == 0
+    assert metrics.tool_errors == 1
+    assert metrics.tools == 2
+    assert metrics.usage.evaluations == {"SUPPORTS": 1, "NEI": 1}
+    assert "mvp/verifier.v1" in metrics.usage.prompts
+    assert "Does Method X work?" not in trace.model_dump_json()
 
 
 def test_dedicated_verifier_routes_claims_and_fails_closed_on_invalid_output(

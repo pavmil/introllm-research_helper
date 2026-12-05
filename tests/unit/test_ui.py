@@ -9,8 +9,10 @@ import pytest
 from research_helper.agents.pipeline import ProgressFn, ResearchResult, ResearchSettings
 from research_helper.schemas.ledger import Claim, ModelRef, Paper, Span, VerificationLabel
 from research_helper.sources import FoundPaper
+from research_helper.telemetry.history import TraceHistory
 from research_helper.ui.app import (
     UIBackend,
+    _trace_owner,
     build_app,
     claim_rows,
     make_handler,
@@ -105,6 +107,27 @@ def test_handler_rejects_empty_question_and_reports_errors() -> None:
     assert not seen
     failed = list(make_handler(backend)("Q?", "m", 5, 2, 1, []))
     assert "ollama is down" in failed[-1][0]
+
+
+def test_handler_saves_failed_trace_without_exception_body(tmp_path: Path) -> None:
+    backend, _ = _backend(fail=True)
+    history = TraceHistory(tmp_path / "trace.db")
+    app_backend = replace(backend, history=history)
+    browser_id = "a" * 64
+    request = gr.Request(username="researcher")
+    outputs = list(make_handler(app_backend)("Q?", "m", 5, 2, 1, [], "s1", browser_id, request))
+
+    assert "Выполняется" in outputs[0][-1]
+    assert "Ошибка" in outputs[-1][-1]
+    assert "ollama is down" not in outputs[-1][-1]
+    owner = _trace_owner(browser_id, request)
+    assert owner is not None
+    (trace,) = history.recent(owner)
+    assert trace.root.attributes["error.type"] == "RuntimeError"
+    assert trace.session_id == "s1"
+    anonymous = _trace_owner(browser_id, None)
+    assert anonymous is not None
+    assert history.get(anonymous, trace.id) is None
 
 
 def test_tables_and_texts() -> None:

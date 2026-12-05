@@ -10,16 +10,25 @@ from __future__ import annotations
 
 import logging
 import queue
+import re
+import sqlite3
 import threading
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
+from hashlib import sha256
+from secrets import token_hex
 from typing import Any
+from uuid import uuid4
 
 import gradio as gr
+from gradio.components.base import Component
 
 from research_helper.agents.pipeline import ProgressFn, ResearchResult, ResearchSettings
 from research_helper.providers.base import EXTERNAL_PROVIDERS
 from research_helper.schemas.ledger import VerificationLabel
+from research_helper.telemetry.history import TraceHistory
+from research_helper.telemetry.tracing import TraceCapture, TraceRecord
+from research_helper.ui.trace_view import EMPTY_TIMELINE, history_metrics, timeline, trace_label
 
 logger = logging.getLogger(__name__)
 
@@ -43,7 +52,7 @@ PROVIDER_LABELS = {
     "openscholar": "OpenScholar · ~1,5 мин",
 }
 """Checkbox labels with the time each provider adds on an M4 / 32 GB (docs/INSTALL.md)."""
-_DONE = object()
+_BROWSER_ID = re.compile(r"[a-f0-9]{64}")
 
 
 @dataclass(frozen=True)
@@ -53,6 +62,7 @@ class UIBackend:
     provider_status: Callable[[], dict[str, bool]]
     default_model: str
     verifier_model: str | None = None
+    history: TraceHistory | None = None
 
 
 Outputs = tuple[Any, ...]
@@ -68,7 +78,8 @@ def build_app(backend: UIBackend) -> gr.Blocks:
             "# SciStorm v0\n"
             "Вопрос → поиск статей (OpenAlex, arXiv) → утверждения со ссылками на фрагменты → "
             "проверка каждого утверждения → отчёт только из подтверждённого. "
-            "Модели локальные (ollama). Один прогон — несколько минут."
+            "Модели работают через Ollama. При настроенном резерве возможен вызов OpenRouter. "
+            "Один прогон — несколько минут."
         )
         with gr.Row():
             question = gr.Textbox(
@@ -77,7 +88,9 @@ def build_app(backend: UIBackend) -> gr.Blocks:
                 scale=4,
                 placeholder="Например: помогает ли chain-of-thought маленьким моделям?",
             )
-            run_button = gr.Button("Исследовать", variant="primary", scale=1)
+            run_button = gr.Button(
+                "Исследовать", variant="primary", scale=1, interactive=backend.history is None
+            )
         gr.Examples(examples=EXAMPLES, inputs=question)
         with gr.Accordion("Настройки", open=False):
             with gr.Row():
@@ -120,12 +133,56 @@ def build_app(backend: UIBackend) -> gr.Blocks:
                 native = gr.Markdown("")
             with gr.Tab("Статистика"):
                 stats = gr.Markdown("")
+            if backend.history is not None:
+                with gr.Tab("Хронология"):
+                    live = gr.HTML(EMPTY_TIMELINE)
+                with gr.Tab("История трасс") as saved_tab:
+                    with gr.Row():
+                        saved = gr.Dropdown(label="Сохранённый прогон", choices=[], scale=4)
+                        page = gr.Number(
+                            label="Страница",
+                            value=1,
+                            minimum=1,
+                            precision=0,
+                            scale=1,
+                            visible=False,
+                        )
+                        refresh_traces = gr.Button("Обновить", scale=1)
+                    pagination = gr.Markdown("")
+                    metrics = gr.HTML(history_metrics([], authenticated=False))
+                    historical = gr.HTML("")
 
         refresh.click(lambda: _status_line(backend.provider_status()), outputs=status)
+        inputs: list[Component] = [question, model, max_papers, perspectives, questions, providers]
+        outputs = [progress, report, claims, evidence, papers, native, stats]
+        if backend.history is not None:
+            history = backend.history
+            session = gr.State(lambda: uuid4().hex)
+            # BrowserState's encryption is client-side. The random value is the browser's
+            # bearer capability; the stable key lets it survive a server restart.
+            storage_key = "scistorm.trace-owner.v1"
+            browser = gr.BrowserState(storage_key=storage_key, secret=storage_key)
+            inputs.extend([session, browser])
+            outputs.append(live)
+            app.load(_initialize_browser, inputs=browser, outputs=[browser, run_button])
+            for event in (saved_tab.select, refresh_traces.click, page.submit):
+                event(
+                    _history_handler(history),
+                    inputs=[browser, saved, page],
+                    outputs=[saved, page, pagination, metrics, historical],
+                    api_visibility="private",
+                )
+            saved.input(
+                _history_detail(history),
+                inputs=[browser, saved],
+                outputs=historical,
+                api_visibility="private",
+            )
         run_button.click(
             make_handler(backend),
-            inputs=[question, model, max_papers, perspectives, questions, providers],
-            outputs=[progress, report, claims, evidence, papers, native, stats],
+            inputs=inputs,
+            outputs=outputs,
+            api_visibility="undocumented" if backend.history is not None else "public",
         )
     return app
 
@@ -140,9 +197,14 @@ def make_handler(backend: UIBackend) -> Callable[..., Iterator[Outputs]]:
         perspectives: float,
         questions: float,
         providers: list[str],
+        session_id: str | None = None,
+        browser_id: str | None = None,
+        request: gr.Request | None = None,
     ) -> Iterator[Outputs]:
+        history = backend.history
+        has_trace = history is not None
         if not question or not question.strip():
-            yield _only_progress("Введите вопрос.")
+            yield _only_progress("Введите вопрос.", has_trace=has_trace)
             return
         settings = ResearchSettings(
             max_papers=int(max_papers),
@@ -150,25 +212,58 @@ def make_handler(backend: UIBackend) -> Callable[..., Iterator[Outputs]]:
             questions_per_perspective=int(questions),
             providers=tuple(providers or ()),
         )
-        lines: queue.Queue[object] = queue.Queue()
+        lines: queue.Queue[str | TraceRecord | None] = queue.Queue()
         box: dict[str, Any] = {}
+        latest: TraceRecord | None = None
+        owner = _trace_owner(browser_id, request)
+
+        def capture_update(record: TraceRecord) -> None:
+            nonlocal latest
+            latest = record
+            lines.put(record)
 
         def work() -> None:
             try:
-                box["result"] = backend.run(question, settings, model, lines.put)
+                if history is None:
+                    box["result"] = backend.run(question, settings, model, lines.put)
+                else:
+                    capture = TraceCapture(session_id or uuid4().hex, capture_update)
+                    with capture.turn(model or backend.default_model) as root:
+                        result = backend.run(question, settings, model, lines.put)
+                        box["result"] = result
+                        if result.usage:
+                            root.set_attribute("scistorm.steps", result.usage.steps)
+                        if result.halted:
+                            root.set_attribute("scistorm.halted", True)
             except Exception as exc:  # UI boundary: show the error instead of a dead spinner
                 logger.exception("research run failed")
                 box["error"] = exc
             finally:
-                lines.put(_DONE)
+                if history is not None and latest is not None and owner is not None:
+                    try:
+                        history.save(owner, latest)
+                    except (OSError, sqlite3.Error):
+                        logger.exception("trace history is unavailable")
+                        lines.put("⚠️ История трасс недоступна.")
+                lines.put(None)
 
         threading.Thread(target=work, daemon=True).start()
         log: list[str] = []
-        while (item := lines.get()) is not _DONE:
-            log.append(str(item))
-            yield _only_progress(_log_markdown(log, running=True))
+        while (item := lines.get()) is not None:
+            trace_html = None
+            if isinstance(item, TraceRecord):
+                trace_html = timeline(item)
+            else:
+                log.append(item)
+            yield _only_progress(
+                _log_markdown(log, running=True), has_trace=has_trace, trace_html=trace_html
+            )
         if "error" in box:
-            yield _only_progress(_log_markdown([*log, f"❌ Ошибка: {box['error']}"], running=False))
+            yield _only_progress(
+                _log_markdown([*log, f"❌ Ошибка: {box['error']}"], running=False),
+                has_trace=has_trace,
+                trace_html=timeline(latest) if has_trace else None,
+            )
             return
         result: ResearchResult = box["result"]
         yield (
@@ -179,13 +274,77 @@ def make_handler(backend: UIBackend) -> Callable[..., Iterator[Outputs]]:
             paper_rows(result),
             native_markdown(result),
             stats_markdown(result),
+            *((timeline(latest),) if has_trace else ()),
         )
 
     return handle
 
 
-def _only_progress(text: str) -> Outputs:
-    return (text, *(gr.skip() for _ in range(6)))
+def _only_progress(text: str, *, has_trace: bool = False, trace_html: str | None = None) -> Outputs:
+    result = (text, *(gr.skip() for _ in range(6)))
+    return (*result, trace_html if trace_html is not None else gr.skip()) if has_trace else result
+
+
+def _initialize_browser(value: Any) -> tuple[str, dict[str, Any]]:
+    token = value if isinstance(value, str) and _BROWSER_ID.fullmatch(value) else token_hex(32)
+    return token, gr.update(interactive=True)
+
+
+def _trace_owner(browser_id: str | None, request: gr.Request | None) -> str | None:
+    if request is not None and request.username:
+        return "user:" + sha256(request.username.encode()).hexdigest()
+    if isinstance(browser_id, str) and _BROWSER_ID.fullmatch(browser_id):
+        return "browser:" + sha256(browser_id.encode()).hexdigest()
+    return None
+
+
+def _history_detail(history: TraceHistory) -> Callable[..., str]:
+    def show(browser_id: str | None, trace_id: str | None, request: gr.Request) -> str:
+        owner = _trace_owner(browser_id, request)
+        if not owner or not trace_id:
+            return ""
+        try:
+            trace = history.get(owner, trace_id)
+            if trace is None:
+                return "<p>Прогон недоступен.</p>"
+            session = history.session(owner, trace.session_id)
+        except (OSError, sqlite3.Error):
+            return "<p>История трасс недоступна.</p>"
+        return timeline(trace, session=session)
+
+    return show
+
+
+def _history_handler(history: TraceHistory) -> Callable[..., Outputs]:
+    detail = _history_detail(history)
+
+    def load(
+        browser_id: str | None, selected: str | None, page: int | None, request: gr.Request
+    ) -> Outputs:
+        owner = _trace_owner(browser_id, request)
+        try:
+            records, current, pages = history.page(owner, page or 1) if owner else ([], 1, 1)
+            window = history.recent(owner) if owner else []
+        except (OSError, sqlite3.Error):
+            return (
+                gr.update(choices=[], value=None),
+                gr.skip(),
+                "",
+                "<p>История трасс недоступна.</p>",
+                "",
+            )
+        choices = [(trace_label(record), record.id) for record in records]
+        if selected not in {record.id for record in records}:
+            selected = records[0].id if records else None
+        return (
+            gr.update(choices=choices, value=selected),
+            gr.update(value=current, visible=pages > 1),
+            f"Страница {current} из {pages}" if pages > 1 else "",
+            history_metrics(window, authenticated=bool(request and request.username)),
+            detail(browser_id, selected, request),
+        )
+
+    return load
 
 
 def _log_markdown(lines: list[str], *, running: bool) -> str:
