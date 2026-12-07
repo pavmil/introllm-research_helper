@@ -14,7 +14,9 @@ from dataclasses import dataclass, field
 from research_helper.agents.schemas import WriterDraft
 from research_helper.schemas.ledger import Claim, Paper
 
-_MARKER = re.compile(r"\[(C\d+(?:\s*[,;]\s*C\d+)*)\]")
+_MARKER = r"\[C\d+(?:\s*[,;]\s*C\d+)*\]"
+_MARKERS = re.compile(rf"{_MARKER}(?:\s*{_MARKER})*")
+_CLAIM_ID = re.compile(r"C\d+")
 _MAX_AUTHORS_SHOWN = 3
 
 
@@ -40,13 +42,12 @@ class _Citations:
 
     def resolve(self, text: str) -> str:
         def replace(match: re.Match[str]) -> str:
-            ids = re.split(r"\s*[,;]\s*", match.group(1))
+            ids = _CLAIM_ID.findall(match.group())
             numbers = sorted({n for n in (self.number(i) for i in ids) if n is not None})
             return f"[{', '.join(str(n) for n in numbers)}]" if numbers else ""
 
-        resolved = _MARKER.sub(replace, text)
-        resolved = re.sub(r"\]\s*\[", ", ", resolved)  # "[1] [3]" -> "[1, 3]"
-        return re.sub(r"\s+([.,;:])", r"\1", resolved)
+        resolved = _MARKERS.sub(replace, text)
+        return re.sub(r"\s+([.,;:])(?!\.)", r"\1", resolved)
 
 
 @dataclass(frozen=True)

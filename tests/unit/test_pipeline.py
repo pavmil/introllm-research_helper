@@ -9,9 +9,11 @@ import pytest
 from research_helper.agents.pipeline import (
     Prompts,
     ResearchSettings,
+    _has_stated_condition,
     run_research,
     select_evidence,
 )
+from research_helper.agents.reread import supporting_paragraph
 from research_helper.controller import Budget, LoopGuard
 from research_helper.errors import SourceError
 from research_helper.llm import ChatMessage, load_prompt
@@ -185,11 +187,29 @@ def test_dedicated_verifier_routes_claims_and_fails_closed_on_invalid_output(
     assert result.cited_claim_ids == ["C1"]
 
 
-@pytest.mark.parametrize("missing_conditions", [[], ["7B models"]])
+@pytest.mark.parametrize(
+    "case", ["no-omission", "confirmed", "already-stated", "bad-quote", "bad-index"]
+)
 def test_current_verifier_receives_own_abstract_separately_from_citations(
-    repo_root: Path, monkeypatch: pytest.MonkeyPatch, missing_conditions: list[str]
+    repo_root: Path, monkeypatch: pytest.MonkeyPatch, case: str
 ) -> None:
     monkeypatch.chdir(repo_root)
+    missing_conditions = [] if case == "no-omission" else ["7B models"]
+    confirmed = (
+        []
+        if case in {"no-omission", "already-stated"}
+        else [
+            {
+                "index": 1 if case == "bad-index" else 0,
+                "source_quote": (
+                    "The gain holds for 13B models."
+                    if case == "bad-quote"
+                    else "The gain holds for 7B models."
+                ),
+                "effect": "The claim would apply the result to models of any size.",
+            },
+        ]
+    )
     judge = ScriptedLLM(
         {
             "verifier": _verifier,
@@ -199,40 +219,93 @@ def test_current_verifier_receives_own_abstract_separately_from_citations(
                     "missing_conditions": missing_conditions,
                 },
             ],
+            "verifier_scope_review": [{"confirmed": confirmed}],
         },
         model="gpt-oss:20b",
     )
     result = run_research(
         "Does Method X work?",
         ResearchSettings(),
-        llm=_llm(),
+        llm=_llm(search_methods=[{"queries": []}]),
         verifier_llm=judge,
         sources=[FakeSource()],
         guard=LoopGuard(Budget()),
     )
 
-    assert [prompt for prompt, _ in judge.calls] == [
-        "mvp/verifier.v1",
+    expected_prompts = [
+        "mvp/verifier.v2",
         "mvp/verifier_scope.v1",
-        "mvp/verifier.v1",
+        "mvp/verifier.v2",
     ]
+    if missing_conditions:
+        expected_prompts.insert(2, "mvp/verifier_scope_review.v1")
+        assert '"0": "7B models"' in judge.calls[2][1][-1].content
+    assert [prompt for prompt, _ in judge.calls] == expected_prompts
+    assert "Title: Method X for math" in judge.calls[0][1][-1].content
     assert "The gain holds for 7B models." not in judge.calls[0][1][-1].content
-    prompt, messages = judge.calls[1]
+    _, messages = judge.calls[1]
     cited, abstract = messages[-1].content.split("<<<SAME_PAPER_ABSTRACT\n")
     assert "[W1:0:0-0] Method X improves accuracy by 5 points on GSM8K." in cited
     assert "The gain holds for 7B models." not in cited
     assert ABSTRACT_1 in abstract
     assert ABSTRACT_2 not in abstract
     assert result.claims[0].span_ids == ("W1:0:0-0",)
-    assert result.verifications[0].verifier.prompt_version == prompt
+    assert result.verifications[0].verifier.prompt_version == expected_prompts[-2]
     assert result.verdicts[1].label is VerificationLabel.NEI
-    if missing_conditions:
+    assert "выполнена моделью gpt-oss:20b" in result.report_markdown
+    if case == "confirmed":
         assert result.verdicts[0].label is VerificationLabel.NEI
         assert "7B models" in result.verdicts[0].reason
         assert result.cited_claim_ids == []
     else:
         assert result.verdicts[0].label is VerificationLabel.SUPPORTS
         assert result.cited_claim_ids == ["C1"]
+
+
+def test_method_queries_retain_an_article_for_each_named_method(
+    repo_root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(repo_root)
+
+    class MethodSource:
+        name = "fake"
+
+        def __init__(self) -> None:
+            self.calls: list[tuple[str, int]] = []
+
+        def search(self, query: str, limit: int) -> list[FoundPaper]:
+            self.calls.append((query, limit))
+            matches = {
+                "benchmarks": [("W1", "Broad Survey"), ("W2", "General Overview")],
+                "Method X": [("W3", "Comparing Method X"), ("W4", "Method X: First Report")],
+                "Method Y": [("W5", "Method Y: First Report")],
+            }
+            return [
+                FoundPaper(
+                    paper=Paper(paper_id=pid, title=title),
+                    abstract="A study report.",
+                    source=self.name,
+                    queries=(query,),
+                )
+                for pid, title in matches[query]
+            ]
+
+    source = MethodSource()
+    result = run_research(
+        "How do Method X and Method Y compare?",
+        ResearchSettings(max_papers=4),
+        llm=_llm(
+            planner=[{**PLAN, "search_queries": ["benchmarks", "Method X"]}],
+            search_methods=[{"queries": ["method x", "Method Y", "METHOD Y"]}],
+            expert=[{"claims": []}],
+        ),
+        sources=[source],
+        guard=LoopGuard(Budget()),
+    )
+
+    assert source.calls == [("benchmarks", 6), ("Method X", 12), ("Method Y", 12)]
+    assert [p.paper.paper_id for p in result.papers[:2]] == ["W4", "W5"]
+    assert len(result.papers) == 4
 
 
 def test_run_research_uses_provider_evidence_and_keeps_native_answer(prompts: Prompts) -> None:
@@ -345,3 +418,329 @@ def test_run_research_caps_evidence_for_the_expert_prompt(prompts: Prompts) -> N
 def _sent(llm: ScriptedLLM, role: str) -> list[ChatMessage]:
     """Messages of the first call made with the prompt of this role."""
     return next(msgs for name, msgs in llm.calls if name.rsplit("/", 1)[-1].startswith(f"{role}."))
+
+
+def test_coverage_resolves_title_and_sends_only_supported_claims_to_writer(
+    prompts: Prompts, repo_root: Path
+) -> None:
+    prompts.coverage_plan = load_prompt("mvp/coverage_plan.v1", repo_root / "prompts")
+    prompts.coverage_expert = load_prompt("mvp/expert_coverage.v2", repo_root / "prompts")
+
+    class WithTitles(FakeSource):
+        searched: list[str]
+
+        def __init__(self) -> None:
+            super().__init__()
+            self.searched = []
+
+        def search_title(self, title: str, limit: int) -> list[FoundPaper]:
+            self.searched.append(title)
+            return [
+                FoundPaper(
+                    paper=Paper(paper_id="W3", title="A Primary Study of Method X", year=2025),
+                    abstract="Method X improves accuracy by 5 points on GSM8K.",
+                    source="fake",
+                ),
+                FoundPaper(
+                    paper=Paper(paper_id="W4", title="An Unrelated Database", year=2025),
+                    abstract="A database stored the collection.",
+                    source="fake",
+                ),
+            ][:limit]
+
+    targets = [
+        {
+            "heading": "Math",
+            "question": "Does it improve accuracy on math?",
+            "query": "method x math",
+            "reference": "A Primary Study of Method X",
+        },
+        {
+            "heading": "Code",
+            "question": "How does it help on code tasks?",
+            "query": "method x code",
+            "reference": "",
+        },
+    ]
+
+    source = WithTitles()
+    result = run_research(
+        "Where does method X help?",
+        ResearchSettings(max_papers=3),
+        llm=_llm(
+            coverage_plan=[{"targets": targets}],
+            expert_coverage=[
+                {
+                    "claims": [
+                        {
+                            "text": "Method X improves GSM8K accuracy by 5 points.",
+                            "span_ids": ["W3:0:0-0"],
+                            "direct": True,
+                        }
+                    ]
+                },
+                {"claims": [{"text": "Method X helps on code tasks.", "span_ids": ["W2:0:0-0"]}]},
+            ],
+        ),
+        sources=[source],
+        guard=LoopGuard(Budget()),
+        prompts=prompts,
+    )
+    assert source.searched == ["A Primary Study of Method X"]
+    assert {p.paper.paper_id for p in result.papers} == {"W1", "W2", "W3"}
+    assert result.claims[0].produced_by.prompt_version == "mvp/expert_coverage.v2"
+    assert "## Code\n\nThe verified sources did not answer this part" in result.report_markdown
+    assert result.cited_claim_ids == ["C1"]
+
+
+@pytest.mark.parametrize("final_label", ["SUPPORTS", "NEI"])
+def test_scope_repair_is_cited_only_after_full_verification(
+    prompts: Prompts, repo_root: Path, final_label: str
+) -> None:
+    prompts.coverage_plan = load_prompt("mvp/coverage_plan.v1", repo_root / "prompts")
+    prompts.coverage_expert = load_prompt("mvp/expert_coverage.v2", repo_root / "prompts")
+    prompts.verifier_scope = load_prompt("mvp/verifier_scope.v1", repo_root / "prompts")
+    prompts.repair_scope = load_prompt("mvp/repair_scope.v1", repo_root / "prompts")
+    first = "Method X improves GSM8K accuracy by 5 points."
+    repaired = "Method X improves GSM8K accuracy by 5 points for 7B models."
+
+    def scope(messages: Sequence[ChatMessage]) -> dict[str, Any]:
+        claim_text = messages[-1].content.splitlines()[0]
+        return {
+            "required_conditions": ["7B models"],
+            "missing_conditions": [] if "7B" in claim_text else ["7B models"],
+        }
+
+    plan = [
+        {
+            "heading": "Math",
+            "question": "Does it improve accuracy on math?",
+            "query": "method x math",
+            "reference": "",
+        }
+    ]
+    script = _llm(
+        coverage_plan=[{"targets": plan}],
+        expert_coverage=[
+            {
+                "claims": [
+                    {
+                        "text": first,
+                        "span_ids": ["W1:0:0-0"],
+                        "direct": True,
+                    }
+                ]
+            }
+        ],
+        verifier=[{"label": "SUPPORTS"}, {"label": final_label}],
+        verifier_scope=scope,
+        repair_scope=[
+            {
+                "revisions": [
+                    {
+                        "claim_id": "C1",
+                        "target": 1,
+                        "direct": True,
+                        "text": repaired,
+                        "span_ids": ["W1:0:0-0", "W1:0:1-1"],
+                    }
+                ]
+            }
+        ],
+    )
+    result = run_research(
+        "Where does method X help?",
+        ResearchSettings(max_papers=3),
+        llm=script,
+        sources=[FakeSource()],
+        guard=LoopGuard(Budget()),
+        prompts=prompts,
+    )
+    assert [v.label.value for v in result.verdicts] == ["NEI", final_label]
+    assert result.cited_claim_ids == (["C2"] if final_label == "SUPPORTS" else [])
+    assert ("for 7B models" in result.report_markdown) == (final_label == "SUPPORTS")
+
+
+@pytest.mark.parametrize(
+    "scenario", ["gap", "covered", "late-condition", "late-fragment", "unsupported-repair"]
+)
+def test_followup_preserves_cited_papers_and_reuses_an_unrepresented_slot(
+    prompts: Prompts, repo_root: Path, scenario: str
+) -> None:
+    prompts.coverage_plan = load_prompt("mvp/coverage_plan.v2", repo_root / "prompts")
+    prompts.coverage_expert = load_prompt("mvp/expert_coverage.v2", repo_root / "prompts")
+    prompts.coverage_followup = load_prompt("mvp/coverage_followup.v1", repo_root / "prompts")
+    scoped = scenario in {"late-condition", "late-fragment", "unsupported-repair"}
+    if scoped:
+        prompts.verifier_scope = load_prompt("mvp/verifier_scope.v1", repo_root / "prompts")
+        prompts.repair_reread = load_prompt("mvp/repair_scope.v2", repo_root / "prompts")
+
+    class WithCandidate(FakeSource):
+        def search(self, query: str, limit: int) -> list[FoundPaper]:
+            old = super().search(query, limit)
+            if query != "broad training accuracy":
+                return old
+            return [
+                *old,
+                FoundPaper(
+                    paper=Paper(paper_id="W3", title="Comparative training accuracy"),
+                    abstract=(
+                        "In the study, training accuracy was comparable with method Y. "
+                        "The comparison used a synthetic-only dataset."
+                    ),
+                    source="fake",
+                    cited_by=100,
+                    queries=(query,),
+                ),
+            ]
+
+    plan = [{"name": "Methodologist", "questions": ["Where do the results hold?"]}]
+    targets = [
+        {
+            "heading": "Math",
+            "question": "Does it improve math accuracy?",
+            "query": "method x math",
+            "reference": "Method X for math",
+        },
+        {
+            "heading": "Comparator",
+            "question": "How does training accuracy compare?",
+            "query": "method x code",
+            "reference": "Method X for code",
+        },
+    ]
+    baseline = {
+        "text": "Method X improves GSM8K accuracy by 5 points.",
+        "span_ids": ["W1:0:0-0"],
+        "direct": True,
+    }
+    added = {
+        "text": "Training accuracy was comparable with method Y in the study.",
+        "span_ids": ["W3:0:0-0"],
+        "direct": True,
+        "target": 2,
+    }
+    covered = {**baseline, "text": "Method X improved math accuracy in the reported experiments."}
+    revised_text = "On a synthetic-only dataset, training accuracy was comparable with method Y."
+
+    def scope(messages: Sequence[ChatMessage]) -> dict[str, Any]:
+        claim = messages[-1].content.splitlines()[0]
+        conditions = ["synthetic-only dataset"] if "method Y" in claim else []
+        return {
+            "required_conditions": conditions,
+            "missing_conditions": [] if "synthetic-only dataset" in claim else conditions,
+        }
+
+    verdicts = [{"label": "SUPPORTS"}] * 3
+    if scenario == "late-fragment":
+        verdicts[1] = {"label": "NEI", "reason": "The first citation misses the study setup."}
+    elif scenario == "unsupported-repair":
+        verdicts[2] = {"label": "NEI"}
+    script = _llm(
+        planner=[{"perspectives": plan, "search_queries": ["broad training accuracy"]}],
+        coverage_plan=[{"targets": targets}],
+        expert_coverage=[
+            {"claims": [baseline]},
+            {"claims": [covered] if scenario == "covered" else []},
+        ],
+        coverage_followup=[{"claims": [added]}],
+        verifier=verdicts,
+        verifier_scope=scope,
+        repair_scope=[
+            {
+                "revisions": [
+                    {
+                        **added,
+                        "claim_id": "C2",
+                        "text": revised_text,
+                        "span_ids": ["W3:0:0-0", "W3:0:1-1"],
+                    }
+                ]
+            }
+        ],
+    )
+    result = run_research(
+        "How do training results compare for accuracy?",
+        ResearchSettings(max_papers=2),
+        llm=script,
+        sources=[WithCandidate()],
+        guard=LoopGuard(Budget()),
+        prompts=prompts,
+    )
+    assert [p.paper.paper_id for p in result.papers] == ["W1", "W3"]
+    assert {e.span.paper_id for e in result.evidence} == {"W1", "W3"}
+    assert sum(prompt == "mvp/coverage_followup.v1" for prompt, _ in script.calls) == 1
+    if scoped:
+        assert result.verdicts[1].label is VerificationLabel.NEI
+        assert result.claims[2].span_ids == ("W3:0:0-0", "W3:0:1-1")
+        assert "C2" not in result.cited_claim_ids
+        assert (revised_text.rstrip(".") in result.report_markdown) == (
+            scenario != "unsupported-repair"
+        )
+    else:
+        assert result.cited_claim_ids == (
+            ["C1", "C2", "C3"] if scenario == "covered" else ["C1", "C2"]
+        )
+        assert "Training accuracy was comparable with method Y" in result.report_markdown
+
+
+@pytest.mark.parametrize(
+    ("claim", "present"),
+    [
+        ("The mechanism is proposed for large transformer models.", True),
+        ("The analysis was conducted without large transformer models.", False),
+        ("The results were not obtained with large transformer models.", False),
+        ("The analysis used 7B language models.", False),
+        ("The method is not limited to large transformer models.", False),
+    ],
+)
+def test_literal_scope_condition_keeps_negations(claim: str, present: bool) -> None:
+    assert _has_stated_condition(claim, "large transformer models") is present
+
+
+def test_supporting_paragraph_adds_an_uncited_concept() -> None:
+    quote = "The model infers a shared latent concept between prompt examples."
+    complete = "We cast this mechanism as implicit Bayesian inference about the latent concept."
+    assert supporting_paragraph(
+        "The model performs implicit Bayesian inference over latent concepts.",
+        [quote],
+        [quote, complete],
+    ) == (1, complete)
+
+
+def test_explicit_peer_review_and_scale_keep_related_results_contextual(
+    prompts: Prompts, repo_root: Path
+) -> None:
+    prompts.coverage_plan = load_prompt("mvp/coverage_plan.v2", repo_root / "prompts")
+    prompts.coverage_expert = load_prompt("mvp/expert_coverage.v2", repo_root / "prompts")
+    target = {
+        "heading": "Carbon measurements",
+        "question": "What emissions were measured for 70B+ models?",
+        "query": "method x math",
+        "reference": "",
+    }
+    result = run_research(
+        "What peer-reviewed studies measure emissions for 70B+ parameter models?",
+        ResearchSettings(),
+        llm=_llm(
+            coverage_plan=[{"targets": [target]}],
+            expert_coverage=[
+                {
+                    "claims": [
+                        {
+                            "text": "Method X improves GSM8K accuracy by 5 points.",
+                            "span_ids": ["W1:0:0-0"],
+                            "direct": True,
+                        }
+                    ]
+                }
+            ],
+        ),
+        sources=[FakeSource()],
+        guard=LoopGuard(Budget()),
+        prompts=prompts,
+    )
+    assert [v.label.value for v in result.verdicts] == ["SUPPORTS"]
+    assert result.cited_claim_ids == []
+    assert "## Кратко\n\nThe verified sources did not answer this part" in result.report_markdown
+    assert "Method X improves" not in result.report_markdown
