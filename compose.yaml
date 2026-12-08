@@ -1,0 +1,18 @@
+services:
+  web:
+    build: .
+    ports:
+      - "127.0.0.1:${SCISTORM_PORT:-8080}:8080"
+    environment:
+      SCISTORM_OLLAMA_URL: ${SCISTORM_OLLAMA_URL:-http://host.docker.internal:11434}
+      SCISTORM_STORM_URL: ${SCISTORM_STORM_URL:-http://host.docker.internal:8701}
+      SCISTORM_PAPERQA_URL: ${SCISTORM_PAPERQA_URL:-http://host.docker.internal:8702}
+      SCISTORM_OPENSCHOLAR_URL: ${SCISTORM_OPENSCHOLAR_URL:-http://host.docker.internal:8703}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - traces:/app/data
+
+volumes:
+  traces:

@@ -1,0 +1,263 @@
+import { byId, el, empty } from './dom.js';
+import { renderResult } from './results.js';
+import { historyLabel, renderHistoryMetrics, renderTrace } from './trace.js';
+
+const runForm = byId('run-form');
+const question = byId('question');
+const journalToggle = byId('journal-toggle');
+const resultNav = byId('result-nav');
+const runSpans = new Set();
+const savedSpans = new Set();
+const busyStates = new Set(['queued', 'running']);
+const stateCopy = {
+  queued: 'В очереди', running: 'Идёт исследование…', complete: 'Исследование завершено',
+  partial: 'Прогон остановлен. Доступен частичный отчёт.', failed: 'Прогон завершился ошибкой. Откройте хронологию или журнал.',
+};
+let runId = sessionStorage.getItem('scistorm.last-run');
+let runData;
+let displayedResult;
+let runRequest = 0;
+let poll;
+let page = 1;
+let savedId;
+let historyVersion = 0;
+let savedVersion = 0;
+
+async function api(url, options) {
+  const response = await fetch(url, options);
+  if (response.ok) return response.json();
+  const payload = await response.json().catch(() => ({}));
+  const message = typeof payload.detail === 'string' ? payload.detail : 'Проверьте параметры запроса.';
+  throw Object.assign(new Error(message), { status: response.status });
+}
+
+function sessionId() {
+  let id = sessionStorage.getItem('scistorm.session');
+  if (!id) {
+    const bytes = crypto.getRandomValues(new Uint8Array(16));
+    id = [...bytes].map((byte) => byte.toString(16).padStart(2, '0')).join('');
+    sessionStorage.setItem('scistorm.session', id);
+  }
+  return id;
+}
+
+function panel(name) {
+  for (const control of resultNav.querySelectorAll('button[data-panel]')) {
+    const selected = control.dataset.panel === name;
+    control.setAttribute('aria-pressed', String(selected));
+    byId(`panel-${control.dataset.panel}`).hidden = !selected;
+  }
+}
+
+function showJournal(lines) {
+  byId('journal-panel').hidden = !journalToggle.checked;
+  if (!journalToggle.checked || !lines) return;
+  const list = byId('journal-lines');
+  const tail = list.scrollHeight - list.scrollTop - list.clientHeight < 10;
+  list.replaceChildren(...lines.map((line) => el('li', line)));
+  if (tail) list.scrollTop = list.scrollHeight;
+}
+
+function showRun(data) {
+  byId('run-area').hidden = false;
+  const busy = busyStates.has(data.state);
+  byId('run-submit').disabled = busy;
+  byId('submit-label').textContent = busy ? 'Исследуем…' : 'Исследовать';
+  byId('jump-result').hidden = false;
+  const text = stateCopy[data.state] + (data.trace_saved === false ? ' Трасса не сохранилась.' : '');
+  const note = byId('run-state');
+  if (note.textContent !== text) note.textContent = text;
+  for (const button of resultNav.querySelectorAll('button[data-panel]')) {
+    button.disabled = !data.result && !['report', 'trace'].includes(button.dataset.panel);
+  }
+  showJournal(data.journal);
+  if (data.result && displayedResult !== runId) {
+    renderResult(data.result);
+    displayedResult = runId;
+  } else if (!data.result) {
+    byId('panel-report').replaceChildren(empty(busy ? 'Отчёт появится по завершении.' : 'Отчёт недоступен.'));
+  }
+  if (busy || data !== runData || !byId('panel-trace').firstChild) {
+    renderTrace(byId('panel-trace'), data.trace, runSpans);
+  }
+}
+
+async function loadRun() {
+  const id = runId;
+  const request = ++runRequest;
+  clearTimeout(poll);
+  if (!id) return;
+  try {
+    const data = await api(`/api/runs/${id}?journal=${journalToggle.checked}`);
+    if (request !== runRequest) return;
+    showRun(data);
+    runData = data;
+    if (busyStates.has(data.state)) poll = setTimeout(loadRun, 900);
+  } catch (error) {
+    if (request !== runRequest) return;
+    if (error.status === 404) {
+      sessionStorage.removeItem('scistorm.last-run');
+      runId = null;
+      byId('run-submit').disabled = false;
+      byId('submit-label').textContent = 'Исследовать';
+      if (runData) byId('run-state').textContent = error.message;
+      runData = undefined;
+      return;
+    }
+    byId('run-state').textContent = 'Связь с сервером прервалась. Повторяем подключение…';
+    poll = setTimeout(loadRun, 2500);
+  }
+}
+
+function requestBody() {
+  return {
+    question: question.value.trim(), model: byId('model').value,
+    max_papers: Number(byId('papers').value), perspectives: Number(byId('perspectives').value),
+    questions_per_perspective: Number(byId('questions').value),
+    providers: [...runForm.querySelectorAll('[name="providers"]:checked')].map((input) => input.value),
+    session_id: sessionId(),
+  };
+}
+
+runForm.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const error = byId('form-error');
+  error.hidden = true;
+  byId('run-submit').disabled = true;
+  try {
+    const input = requestBody();
+    if (!input.question) throw new Error('Введите исследовательский вопрос.');
+    const started = await api('/api/runs', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input),
+    });
+    runId = started.id;
+    runData = undefined;
+    runSpans.clear();
+    sessionStorage.setItem('scistorm.last-run', runId);
+    panel('report');
+    showRun({ state: 'queued', journal: [] });
+    loadRun();
+  } catch (failure) {
+    byId('run-submit').disabled = false;
+    error.textContent = failure.message;
+    error.hidden = false;
+  }
+});
+
+async function refreshProviders() {
+  const button = byId('refresh-providers');
+  button.disabled = true;
+  let available;
+  try { available = await api('/api/providers'); }
+  catch { available = undefined; }
+  for (const status of document.querySelectorAll('[data-provider]')) {
+    status.textContent = !available ? 'Нет связи' : available[status.dataset.provider] ? 'Доступен' : 'Выключен';
+  }
+  button.disabled = false;
+}
+
+async function configure() {
+  try {
+    const config = await api('/api/config');
+    const options = byId('models');
+    for (const name of config.models) {
+      const option = el('option');
+      option.value = name;
+      options.append(option);
+    }
+    byId('model').placeholder = config.model;
+    const verifier = byId('verifier');
+    verifier.textContent = config.verifier ? `Проверка · ${config.verifier}` : '';
+    verifier.hidden = !config.verifier;
+  } catch {
+    byId('model').placeholder = 'По умолчанию';
+  }
+}
+
+async function selectTrace(id) {
+  savedId = id;
+  const request = ++savedVersion;
+  const target = byId('saved-trace');
+  savedSpans.clear();
+  for (const button of byId('trace-list').querySelectorAll('button')) {
+    button.setAttribute('aria-pressed', String(button.dataset.trace === id));
+  }
+  target.replaceChildren(empty(id ? 'Загружаем трассу…' : 'Завершённые прогоны появятся здесь.'));
+  if (!id) return;
+  try {
+    const selected = await api(`/api/traces/${id}`);
+    if (request === savedVersion) renderTrace(target, selected.trace, savedSpans, selected);
+  } catch (error) {
+    if (request === savedVersion) target.replaceChildren(empty(error.message));
+  }
+}
+
+function showHistory(data) {
+  const list = byId('trace-list');
+  page = data.page;
+  list.replaceChildren();
+  for (const trace of data.traces) {
+    const [label, caption] = historyLabel(trace);
+    const button = el('button', label, 'saved-run');
+    button.type = 'button';
+    button.dataset.trace = trace.id;
+    button.append(el('span', caption));
+    button.addEventListener('click', () => selectTrace(trace.id));
+    list.append(button);
+  }
+  byId('history-pages').hidden = data.pages < 2;
+  byId('previous-page').disabled = page <= 1;
+  byId('next-page').disabled = page >= data.pages;
+  byId('page-number').textContent = `${page} / ${data.pages}`;
+  byId('history-state').textContent = data.traces.length ? '' : 'Сохранённых прогонов пока нет.';
+  renderHistoryMetrics(byId('history-metrics'), data);
+  const selected = data.traces.find((trace) => trace.id === savedId) ?? data.traces[0];
+  selectTrace(selected?.id);
+}
+
+async function loadHistory() {
+  const request = ++historyVersion;
+  byId('history-state').textContent = 'Загружаем историю…';
+  try {
+    const data = await api(`/api/traces?page=${page}`);
+    if (request === historyVersion) showHistory(data);
+  } catch (error) {
+    if (request === historyVersion) byId('history-state').textContent = error.message;
+  }
+}
+
+function navigate() {
+  const history = location.hash === '#history';
+  byId('research').hidden = history;
+  byId('history').hidden = !history;
+  byId(history ? 'research-link' : 'history-link').removeAttribute('aria-current');
+  byId(history ? 'history-link' : 'research-link').setAttribute('aria-current', 'page');
+  if (history) loadHistory();
+  window.scrollTo(0, 0);
+}
+
+journalToggle.checked = localStorage.getItem('scistorm.show-journal') === 'true';
+journalToggle.addEventListener('change', () => {
+  localStorage.setItem('scistorm.show-journal', String(journalToggle.checked));
+  showJournal(runData?.journal);
+  loadRun();
+});
+for (const example of document.querySelectorAll('[data-question]')) {
+  example.addEventListener('click', () => { question.value = example.dataset.question; question.focus(); });
+}
+resultNav.addEventListener('click', (event) => {
+  const selected = event.target.closest('button[data-panel]');
+  if (selected) panel(selected.dataset.panel);
+});
+byId('refresh-providers').addEventListener('click', refreshProviders);
+byId('refresh-history').addEventListener('click', loadHistory);
+byId('previous-page').addEventListener('click', () => { page -= 1; loadHistory(); });
+byId('next-page').addEventListener('click', () => { page += 1; loadHistory(); });
+window.addEventListener('hashchange', () => {
+  if (location.hash !== '#run-area') navigate();
+});
+if (window.matchMedia('(max-width: 650px)').matches) byId('settings').open = false;
+navigate();
+configure();
+refreshProviders();
+loadRun();

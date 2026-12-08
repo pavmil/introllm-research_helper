@@ -1,0 +1,13 @@
+*
+!pyproject.toml
+!uv.lock
+!README.md
+!src/
+!src/**
+!configs/
+!configs/**
+!prompts/
+!prompts/**
+**/__pycache__/
+**/.env
+**/.env.*

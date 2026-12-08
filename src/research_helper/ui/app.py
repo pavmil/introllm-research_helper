@@ -14,7 +14,6 @@ import re
 import sqlite3
 import threading
 from collections.abc import Callable, Iterator
-from dataclasses import dataclass
 from hashlib import sha256
 from secrets import token_hex
 from typing import Any
@@ -23,17 +22,16 @@ from uuid import uuid4
 import gradio as gr
 from gradio.components.base import Component
 
-from research_helper.agents.pipeline import ProgressFn, ResearchResult, ResearchSettings
+from research_helper.agents.pipeline import ResearchResult, ResearchSettings
 from research_helper.providers.base import EXTERNAL_PROVIDERS
 from research_helper.schemas.ledger import VerificationLabel
 from research_helper.telemetry.history import TraceHistory
 from research_helper.telemetry.tracing import TraceCapture, TraceRecord
+from research_helper.ui.backend import UIBackend as UIBackend
 from research_helper.ui.trace_view import EMPTY_TIMELINE, history_metrics, timeline, trace_label
 
 logger = logging.getLogger(__name__)
 
-Runner = Callable[[str, ResearchSettings, str, ProgressFn], ResearchResult]
-"""(question, settings, model name, progress callback) -> result."""
 
 EXAMPLES = [
     "Does chain-of-thought prompting help small language models (under 10B parameters)?",
@@ -53,16 +51,6 @@ PROVIDER_LABELS = {
 }
 """Checkbox labels with the time each provider adds on an M4 / 32 GB (docs/INSTALL.md)."""
 _BROWSER_ID = re.compile(r"[a-f0-9]{64}")
-
-
-@dataclass(frozen=True)
-class UIBackend:
-    run: Runner
-    list_models: Callable[[], list[str]]
-    provider_status: Callable[[], dict[str, bool]]
-    default_model: str
-    verifier_model: str | None = None
-    history: TraceHistory | None = None
 
 
 Outputs = tuple[Any, ...]

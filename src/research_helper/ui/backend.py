@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
+from dataclasses import dataclass
 from os import getenv
 from pathlib import Path
 
@@ -21,7 +23,7 @@ from research_helper.config import (
     load_budget,
     load_models_config,
 )
-from research_helper.controller.loop_guard import LoopGuard
+from research_helper.controller.loop_guard import Budget, LoopGuard
 from research_helper.llm.client import LLMClient, OllamaClient
 from research_helper.llm.gateway import FallbackLLM
 from research_helper.llm.openrouter import OpenRouterClient
@@ -29,17 +31,35 @@ from research_helper.providers.base import HttpEvidenceProvider
 from research_helper.sources.arxiv import ArxivSource
 from research_helper.sources.openalex import OpenAlexSource
 from research_helper.telemetry.history import TraceHistory
-from research_helper.ui.app import UIBackend
 
 UI_BUDGET_PROFILE = "ui"
+
+
+@dataclass(frozen=True)
+class UIBackend:
+    """The pipeline and status probes shared by both interfaces."""
+
+    run: Callable[[str, ResearchSettings, str, ProgressFn], ResearchResult]
+    list_models: Callable[[], list[str]]
+    provider_status: Callable[[], dict[str, bool]]
+    default_model: str
+    verifier_model: str | None = None
+    history: TraceHistory | None = None
 
 
 def default_backend(
     models_path: Path = DEFAULT_MODELS_PATH, budgets_path: Path = DEFAULT_BUDGETS_PATH
 ) -> UIBackend:
     """Backend wired from ``configs/``; nothing is contacted until a run starts."""
-    config = load_models_config(models_path)
-    budget = load_budget(UI_BUDGET_PROFILE, budgets_path)
+    return backend_from_config(
+        load_models_config(models_path),
+        load_budget(UI_BUDGET_PROFILE, budgets_path),
+        TraceHistory(),
+    )
+
+
+def backend_from_config(config: ModelsConfig, budget: Budget, history: TraceHistory) -> UIBackend:
+    """Build the pipeline gateway with the supplied endpoint configuration and trace store."""
     probe = OllamaClient(config.ollama)
 
     def run(
@@ -73,7 +93,7 @@ def default_backend(
         provider_status=status,
         default_model=config.ollama.model,
         verifier_model=config.ollama_verifier.model if config.ollama_verifier else None,
-        history=TraceHistory(),
+        history=history,
     )
 
 

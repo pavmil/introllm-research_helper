@@ -29,6 +29,11 @@ ui = [
     "gradio>=6.32.0",
     "typer>=0.29.3",
 ]
+web = [
+    "fastapi>=0.165,<1",
+    "markdown-it-py>=4,<5",
+    "uvicorn>=0.54,<1",
+]
 
 [build-system]
 requires = ["hatchling"]

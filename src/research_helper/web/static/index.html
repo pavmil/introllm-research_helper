@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f6f7f4">
+  <title>SciStorm</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/static/app.css">
+  <script type="module" src="/static/app.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="frame topbar-inner">
+      <a class="wordmark" href="#research" aria-label="SciStorm · исследование"><span aria-hidden="true">S</span> SciStorm</a>
+      <nav aria-label="Основная навигация">
+        <a href="#research" id="research-link" aria-current="page">Исследование</a>
+        <a href="#history" id="history-link">История трасс</a>
+      </nav>
+    </div>
+  </header>
+  <main class="frame">
+    <section id="research" aria-labelledby="research-title">
+      <div class="intro">
+        <h1 id="research-title">Обзор научной литературы</h1>
+        <p>Задайте вопрос о методах или результатах в ML и NLP. SciStorm найдёт статьи и проверит утверждения по фрагментам источников.</p>
+      </div>
+      <form id="run-form" class="workbench">
+        <div class="question-area">
+          <label for="question">Исследовательский вопрос</label>
+          <textarea id="question" name="question" maxlength="8000" required rows="3" placeholder="Например, когда RAG выигрывает у длинного контекста?"></textarea>
+          <div class="form-actions">
+            <button type="submit" id="run-submit" class="primary"><span id="submit-label">Исследовать</span> <span class="submit-arrow" aria-hidden="true">→</span></button>
+            <label class="toggle"><input type="checkbox" id="journal-toggle"><span>Показывать журнал</span></label>
+            <a class="jump" id="jump-result" href="#run-area" hidden>К результатам ↓</a>
+          </div>
+          <p class="inline-error" id="form-error" role="alert" hidden></p>
+          <div class="examples">
+            <p>Вопросы для примера</p>
+            <ul>
+              <li><button type="button" class="example" data-question="Does chain-of-thought prompting help small language models (under 10B parameters)?">Chain-of-thought у малых моделей</button></li>
+              <li><button type="button" class="example" data-question="Long context vs retrieval-augmented generation: when does each win?">Длинный контекст или RAG</button></li>
+              <li><button type="button" class="example" data-question="Какие методы снижают self-preference bias у LLM-as-a-judge?">Self-preference bias у LLM-судей</button></li>
+            </ul>
+          </div>
+        </div>
+        <details class="settings" id="settings" open>
+          <summary>Настройки прогона</summary>
+          <div class="settings-body">
+            <label for="model">Модель генерации</label>
+            <input id="model" name="model" list="models" placeholder="По умолчанию" maxlength="200" autocomplete="off">
+            <datalist id="models"></datalist>
+            <p id="verifier" class="subtle" hidden></p>
+            <div class="number-grid">
+              <label>Статей<input type="number" id="papers" value="8" min="1" max="30" required></label>
+              <label>Перспектив<input type="number" id="perspectives" value="2" min="1" max="5" required></label>
+              <label>Вопросов на перспективу<input type="number" id="questions" value="2" min="1" max="4" required></label>
+            </div>
+            <fieldset class="providers">
+              <legend>Внешние источники</legend>
+              <label><input type="checkbox" value="storm" name="providers"> STORM <small data-provider="storm"></small></label>
+              <label><input type="checkbox" value="paperqa" name="providers"> PaperQA2 <small data-provider="paperqa"></small></label>
+              <label><input type="checkbox" value="openscholar" name="providers"> OpenScholar <small data-provider="openscholar"></small></label>
+              <button type="button" id="refresh-providers" class="quiet">Проверить доступность</button>
+            </fieldset>
+          </div>
+        </details>
+      </form>
+      <section id="run-area" class="run-area" aria-labelledby="result-title" hidden>
+        <div class="section-heading">
+          <div><h2 id="result-title">Результаты исследования</h2><p id="run-state" role="status" class="subtle"></p></div>
+        </div>
+        <div id="journal-panel" class="journal" hidden aria-labelledby="journal-title">
+          <h3 id="journal-title">Журнал прогона</h3>
+          <ol id="journal-lines"></ol>
+        </div>
+        <div class="results-layout">
+          <nav id="result-nav" class="section-nav" aria-label="Разделы результатов">
+            <div><button data-panel="report" type="button" aria-pressed="true">Отчёт</button></div>
+            <div><button data-panel="claims" type="button" aria-pressed="false">Утверждения</button></div>
+            <div><button data-panel="evidence" type="button" aria-pressed="false">Фрагменты</button></div>
+            <div><button data-panel="papers" type="button" aria-pressed="false">Статьи</button></div>
+            <div><button data-panel="providers" type="button" aria-pressed="false">Ответы систем</button></div>
+            <div><button data-panel="stats" type="button" aria-pressed="false">Статистика</button></div>
+            <div><button data-panel="trace" type="button" aria-pressed="false">Хронология</button></div>
+          </nav>
+          <div class="result-content">
+            <section id="panel-report" class="report prose" aria-label="Отчёт"></section>
+            <section id="panel-claims" aria-label="Утверждения" hidden></section>
+            <section id="panel-evidence" aria-label="Фрагменты" hidden></section>
+            <section id="panel-papers" aria-label="Статьи" hidden></section>
+            <section id="panel-providers" aria-label="Ответы систем" hidden></section>
+            <section id="panel-stats" aria-label="Статистика" hidden></section>
+            <section id="panel-trace" aria-label="Хронология" hidden></section>
+          </div>
+        </div>
+      </section>
+    </section>
+    <section id="history" aria-labelledby="history-title" hidden>
+      <div class="intro"><h1 id="history-title">История трасс</h1><p>Сохранённые прогоны этого браузера.</p></div>
+      <div class="history-layout">
+        <aside class="history-list">
+          <div class="history-heading"><h2>Прогоны</h2><button id="refresh-history" type="button" class="quiet">Обновить</button></div>
+          <p id="history-state" class="subtle" role="status"></p>
+          <div id="trace-list" class="saved-runs"></div>
+          <div id="history-pages" class="history-pages" hidden>
+            <button id="previous-page" type="button" class="secondary">Назад</button>
+            <span id="page-number"></span>
+            <button id="next-page" type="button" class="secondary">Далее</button>
+          </div>
+        </aside>
+        <section id="saved-trace" class="saved-trace" aria-label="Выбранная трасса"></section>
+      </div>
+      <section id="history-metrics" class="history-metrics" aria-label="Метрики истории"></section>
+    </section>
+  </main>
+</body>
+</html>
