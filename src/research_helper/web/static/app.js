@@ -6,8 +6,9 @@ const runForm = byId('run-form');
 const question = byId('question');
 const journalToggle = byId('journal-toggle');
 const resultNav = byId('result-nav');
-const runSpans = new Set();
-const savedSpans = new Set();
+const emptyTraceState = () => ({ branches: new Set(), details: new Set() });
+let runSpans = emptyTraceState();
+let savedSpans = emptyTraceState();
 const busyStates = new Set(['queued', 'running']);
 const stateCopy = {
   queued: 'В очереди', running: 'Идёт исследование…', complete: 'Исследование завершено',
@@ -132,7 +133,7 @@ runForm.addEventListener('submit', async (event) => {
     });
     runId = started.id;
     runData = undefined;
-    runSpans.clear();
+    runSpans = emptyTraceState();
     sessionStorage.setItem('scistorm.last-run', runId);
     panel('report');
     showRun({ state: 'queued', journal: [] });
@@ -178,7 +179,7 @@ async function selectTrace(id) {
   savedId = id;
   const request = ++savedVersion;
   const target = byId('saved-trace');
-  savedSpans.clear();
+  savedSpans = emptyTraceState();
   for (const button of byId('trace-list').querySelectorAll('button')) {
     button.setAttribute('aria-pressed', String(button.dataset.trace === id));
   }

@@ -37,34 +37,51 @@ function spanTitle(span) {
   return span.name.replace(/^Проверка C\d+$/, 'Проверка утверждения');
 }
 
-function timelineRows(spans) {
+export function timelineRows(spans, branches) {
+  const ids = new Set(spans.map((span) => span.id));
   const children = new Map();
   for (const span of spans) {
-    const siblings = children.get(span.parent_id) || [];
+    const parent = ids.has(span.parent_id) ? span.parent_id : null;
+    const siblings = children.get(parent) || [];
     siblings.push(span);
-    children.set(span.parent_id, siblings);
+    children.set(parent, siblings);
   }
   const rows = [];
   function walk(parent, depth) {
     for (const span of children.get(parent) || []) {
-      rows.push([span, depth]);
-      walk(span.id, depth + 1);
+      rows.push([span, depth, children.has(span.id)]);
+      if (branches.has(span.id)) walk(span.id, depth + 1);
     }
   }
   walk(null, 0);
   return rows;
 }
 
-function spanRows(span, depth, start, end, expanded) {
+function spanButton(span, control, title, expanded, refresh) {
+  const button = el('button', control === 'details' ? title : undefined, `span-${control}`);
+  button.type = 'button';
+  button.dataset.span = span.id;
+  button.dataset.control = control;
+  button.setAttribute('aria-label', `${control === 'branch' ? 'Вложенные шаги' : 'Детали'} · ${title}`);
+  button.setAttribute('aria-expanded', String(expanded.has(span.id)));
+  button.addEventListener('click', () => {
+    if (!expanded.delete(span.id)) expanded.add(span.id);
+    refresh();
+  });
+  return button;
+}
+
+function spanRows(span, depth, hasChildren, start, end, state, refresh) {
   const tableRow = el('tr');
   const cell = el('td');
-  const button = el('button', spanTitle(span));
-  button.type = 'button';
-  button.setAttribute('aria-label', spanTitle(span));
-  button.dataset.span = span.id;
-  button.style.setProperty('--depth', depth);
-  button.setAttribute('aria-expanded', String(expanded.has(span.id)));
-  cell.append(button);
+  const title = spanTitle(span);
+  const label = el('div', undefined, 'span-label');
+  label.style.setProperty('--depth', depth);
+  label.append(
+    hasChildren ? spanButton(span, 'branch', title, state.branches, refresh) : el('span'),
+    spanButton(span, 'details', title, state.details, refresh),
+  );
+  cell.append(label);
   const timeCell = el('td');
   const track = el('div', undefined, 'track');
   const phase = !span.attributes['gen_ai.operation.name'] ? ' phase' : '';
@@ -82,8 +99,12 @@ function spanRows(span, depth, start, end, expanded) {
   duration.append(el('small', halted ? statuses.partial : statuses[span.status]));
   tableRow.append(cell, timeCell, duration);
 
+  if (!state.details.has(span.id)) return [tableRow];
+  return [tableRow, spanDetail(span, offset)];
+}
+
+function spanDetail(span, offset) {
   const infoRow = el('tr');
-  infoRow.hidden = !expanded.has(span.id);
   const info = el('td', undefined, 'span-detail');
   info.colSpan = 3;
   const facts = [['Начало', value(offset / billion, ' с')]];
@@ -93,12 +114,7 @@ function spanRows(span, depth, start, end, expanded) {
   }
   info.append(metrics(facts));
   infoRow.append(info);
-  button.addEventListener('click', () => {
-    if (expanded.delete(span.id)) infoRow.hidden = true;
-    else { expanded.add(span.id); infoRow.hidden = false; }
-    button.setAttribute('aria-expanded', String(!infoRow.hidden));
-  });
-  return [tableRow, infoRow];
+  return infoRow;
 }
 
 function tokens(usage) {
@@ -120,12 +136,18 @@ function usageFacts(usage) {
     ['Проверка утверждений', evaluation(usage)]];
 }
 
-export function renderTrace(target, trace, expanded, summary) {
+function focusedControl(target) {
+  const active = document.activeElement;
+  if (!target.contains(active) || !active.dataset.span) return null;
+  return `[data-span="${CSS.escape(active.dataset.span)}"][data-control="${active.dataset.control}"]`;
+}
+
+export function renderTrace(target, trace, state, summary) {
   if (!trace?.spans.length) {
     target.replaceChildren(empty('Трасса появится после начала прогона.'));
     return;
   }
-  const focused = target.contains(document.activeElement) ? document.activeElement.dataset.span : null;
+  const focused = focusedControl(target);
   const root = trace.spans[0];
   const start = root.start_ns;
   const end = root.end_ns ?? Date.now() * 1e6;
@@ -149,13 +171,18 @@ export function renderTrace(target, trace, expanded, summary) {
   heading.append(el('th', 'Шаг'), timeHeading, el('th', 'Время'));
   head.append(heading);
   const body = el('tbody');
-  for (const [span, depth] of timelineRows(trace.spans)) {
-    body.append(...spanRows(span, depth, start, end, expanded));
+  function refreshRows() {
+    const control = focusedControl(body);
+    const rows = timelineRows(trace.spans, state.branches)
+      .flatMap(([span, depth, hasChildren]) => spanRows(span, depth, hasChildren, start, end, state, refreshRows));
+    body.replaceChildren(...rows);
+    if (control) body.querySelector(control)?.focus({ preventScroll: true });
   }
+  refreshRows();
   table.append(definitions, head, body);
   view.append(table);
   target.replaceChildren(view);
-  if (focused) target.querySelector(`[data-span="${CSS.escape(focused)}"]`)?.focus({ preventScroll: true });
+  if (focused) target.querySelector(focused)?.focus({ preventScroll: true });
 }
 
 function percentiles(m, unit = ' с') {

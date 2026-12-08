@@ -37,6 +37,7 @@
 | [T-0014](0014-llm-api-fallback.md) | Добавить резервный API для моделей SciStorm | agent | done |
 | [T-0015](0015-merge-evidence-coverage.md) | Объединить улучшения покрытия и трассировку | agent | done |
 | [T-0016](0016-fastapi-web-app.md) | Выпустить веб-приложение SciStorm в контейнере | agent | done |
+| [T-0017](0017-collapse-trace-tree.md) | Сворачивать ветки дерева спанов | agent | done |
 
 Задачи людей на неделю 1 — в [плане недели](../plans/week-01.md):
 - ключ S2;

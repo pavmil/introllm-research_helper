@@ -129,9 +129,14 @@ summary { cursor: pointer; }
 .trace-grid :is(th,td) { text-align: left; padding: .45rem .45rem; vertical-align: middle; border-bottom: 1px solid var(--line); }
 .trace-grid thead th { background: var(--soft); color: var(--muted); font-size: .76rem; }
 .trace-grid tbody tr:hover { background: #f3f6f2; }
-.trace-grid button { display: flex; align-items: start; gap: .35rem; background: transparent; border: 0; width: 100%; padding: .25rem 0 .25rem min(calc(var(--depth, 0) * .68rem), 2.7rem); text-align: left; color: var(--ink); min-height: 2rem; overflow-wrap: anywhere; }
-.trace-grid button::before { content: '›'; color: var(--accent); }
-.trace-grid button[aria-expanded=true]::before { transform: rotate(90deg); }
+.span-label { display: grid; grid-template-columns: 2rem minmax(0, 1fr); align-items: start; padding-inline-start: min(calc(var(--depth) * .68rem), 2.7rem); }
+.span-label button { background: transparent; border: 0; min-height: 2rem; color: var(--ink); }
+.span-label button:hover { color: var(--accent); }
+.span-details { padding: .25rem .15rem; text-align: left; overflow-wrap: anywhere; }
+.span-details:hover { text-decoration: underline; }
+.span-branch { display: grid; place-items: center; padding: 0; }
+.span-branch::before { content: ''; width: .43rem; height: .43rem; border: solid var(--accent); border-width: 0 2px 2px 0; transform: rotate(-45deg); }
+.span-branch[aria-expanded=true]::before { transform: rotate(45deg); }
 .trace-grid .track { position: relative; height: 1.12rem; background: repeating-linear-gradient(90deg, var(--line) 0 1px, transparent 1px 25%); }
 .bar { position: absolute; top: .22rem; height: .66rem; min-width: 2px; border-radius: 2px; background: #2e775e; }
 .bar.error { background: #ab3f3e; }
@@ -166,7 +171,8 @@ summary { cursor: pointer; }
   .trace-grid col:first-child { width: 44%; }
   .trace-grid col:last-child { width: 22%; }
   .trace-grid :is(th,td) { padding-inline: .27rem; }
-  .trace-grid button { padding-left: min(calc(var(--depth, 0) * .28rem), .8rem); font-size: .8rem; }
+  .span-label { padding-inline-start: min(calc(var(--depth) * .35rem), 1.05rem); }
+  .span-details { font-size: .8rem; }
   .axis span:not(:first-child):not(:last-child) { display: none; }
   .saved-runs { max-height: 19rem; overflow: auto; }
 }
