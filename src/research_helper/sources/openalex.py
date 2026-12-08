@@ -54,6 +54,13 @@ class OpenAlexSource:
                 logger.warning("skipping malformed OpenAlex record: %s", exc)
         return papers
 
+    def search_title(self, title: str, limit: int) -> list[FoundPaper]:
+        """Resolve a title lead through the normal works index."""
+        return [
+            hit.model_copy(update={"queries": (f"title:{title}",)})
+            for hit in self.search(title, limit)
+        ]
+
 
 def parse_work(item: dict[str, Any], *, query: str = "") -> FoundPaper:
     """Turn one OpenAlex work into a ``FoundPaper``; raises ``KeyError``/``ValueError``."""

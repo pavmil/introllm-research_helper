@@ -153,3 +153,66 @@ def test_rank_papers_prefers_multi_query_hits_then_overlap() -> None:
     three = _found("W3", "Retrieval augmented generation benchmark", abstract="z", queries=("q1",))
     ranked = rank_papers([one, two, three], "Does retrieval augmented generation help?")
     assert [p.paper.paper_id for p in ranked] == ["W2", "W3", "W1"]
+
+
+@respx.mock
+def test_arxiv_search_title_uses_title_fields_and_labels_results() -> None:
+    body = (FIXTURES / "arxiv" / "query.xml").read_text(encoding="utf-8")
+    route = respx.get("https://export.arxiv.org/api/query").mock(
+        return_value=httpx.Response(200, text=body)
+    )
+    title = "Tree of Thoughts: Deliberate Problem Solving with Large Language Models"
+    hits = ArxivSource().search_title(title, limit=2)
+
+    params = route.calls.last.request.url.params
+    assert params["search_query"] == (
+        "ti:tree AND ti:thoughts AND ti:deliberate AND ti:problem AND ti:solving AND ti:large"
+    )
+    assert params["max_results"] == "2"
+    assert hits[0].queries == (f"title:{title}",)
+
+
+@respx.mock
+def test_arxiv_open_full_text_reads_only_article_paragraphs() -> None:
+    abstract = "A paragraph from the article body contains evidence about the experiment. " * 2
+    route = respx.get("https://arxiv.org/html/2305.10601").mock(
+        return_value=httpx.Response(
+            200,
+            headers={"content-type": "text/html; charset=utf-8"},
+            text=f"<nav><p>{'navigation ' * 20}</p></nav><article><p>{abstract}</p></article>",
+        )
+    )
+    source = ArxivSource()
+    assert source.read_full_text(Paper(paper_id="W1", title="Study", arxiv_id="2305.10601")) == [
+        abstract.strip()
+    ]
+    assert route.call_count == 1
+    assert source.read_full_text(Paper(paper_id="W2", title="Unidentified study")) == []
+
+
+@respx.mock
+def test_arxiv_bibliography_resolves_only_relevant_linked_primary_papers() -> None:
+    html = (
+        "<article><p>Relevant experimental findings about long context model performance "
+        "and training from this empirical study are compared. "
+        '<a href="#bib.bib1">Study</a></p><ol>'
+        '<li id="bib.bib1"><a href="https://arxiv.org/abs/2305.10601">Paper</a></li>'
+        '<li id="bib.bib2"><a href="https://arxiv.org/abs/2301.00001">Unmentioned</a></li>'
+        "</ol></article>"
+    )
+    get_html = respx.get("https://arxiv.org/html/2401.00001").mock(
+        return_value=httpx.Response(200, headers={"content-type": "text/html"}, text=html)
+    )
+    body = (FIXTURES / "arxiv" / "query.xml").read_text(encoding="utf-8")
+    find = respx.get("https://export.arxiv.org/api/query").mock(
+        return_value=httpx.Response(200, text=body)
+    )
+    paper = Paper(paper_id="Source", title="Related study", arxiv_id="2401.00001")
+    source = ArxivSource(sleep=lambda _: None)
+    assert source.read_full_text(paper)
+    hits = source.find_cited_papers(paper, "long context training performance", set(), 3)
+    assert get_html.call_count == 1
+    assert find.calls.last.request.url.params["id_list"] == "2305.10601"
+    assert hits[0].queries == ("cited:Source",)
+    assert source.find_cited_papers(paper, "long context", {"2305.10601"}, 3) == []
+    assert find.call_count == 1

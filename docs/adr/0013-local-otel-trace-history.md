@@ -1,8 +1,8 @@
-# ADR-0010: OpenTelemetry и локальная история трасс
+# ADR-0013: OpenTelemetry и локальная история трасс
 
 - **Статус:** accepted
 - **Дата:** 2026-12-05
-- **Связано:** design-doc §9.3, [T-0011](../tasks/0011-trace-timeline-and-history.md), ADR-0002.
+- **Связано:** design-doc §9.3, [T-0013](../tasks/0013-trace-timeline-and-history.md), ADR-0002.
 
 ## Контекст
 

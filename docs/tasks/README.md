@@ -31,8 +31,11 @@
 | [T-0008](0008-english-search-queries-for-non-english-questions.md) | Английские поисковые запросы для вопросов на русском | agent | todo |
 | [T-0009](0009-local-gpt-oss-verifier.md) | Подключить локальный GPT-OSS для проверки утверждений | agent | done |
 | [T-0010](0010-verifier-study-conditions.md) | Проверять условия эксперимента по аннотации | agent | done |
-| [T-0011](0011-trace-timeline-and-history.md) | Добавить трассы, историю и метрики прогонов | agent | done |
-| [T-0012](0012-llm-api-fallback.md) | Добавить резервный API для моделей SciStorm | agent | done |
+| [T-0011](0011-focused-search-grounded-scope.md) | Добавить поиск по методам и проверку ограничений | agent | done |
+| [T-0012](0012-coverage-first-review.md) | Улучшить покрытие частей исследовательского вопроса | agent | done |
+| [T-0013](0013-trace-timeline-and-history.md) | Добавить трассы, историю и метрики прогонов | agent | done |
+| [T-0014](0014-llm-api-fallback.md) | Добавить резервный API для моделей SciStorm | agent | done |
+| [T-0015](0015-merge-evidence-coverage.md) | Объединить улучшения покрытия и трассировку | agent | done |
 
 Задачи людей на неделю 1 — в [плане недели](../plans/week-01.md):
 - ключ S2;

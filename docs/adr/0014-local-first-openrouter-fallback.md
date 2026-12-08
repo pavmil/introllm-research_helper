@@ -1,8 +1,8 @@
-# ADR-0011: Локальная Ollama с резервом OpenRouter
+# ADR-0014: Локальная Ollama с резервом OpenRouter
 
 - **Статус:** accepted
 - **Дата:** 2026-12-05
-- **Связано:** [T-0012](../tasks/0012-llm-api-fallback.md), [ADR-0006](0006-local-llm-via-ollama-native-api.md), [ADR-0010](0010-local-otel-trace-history.md).
+- **Связано:** [T-0014](../tasks/0014-llm-api-fallback.md), [ADR-0006](0006-local-llm-via-ollama-native-api.md), [ADR-0013](0013-local-otel-trace-history.md).
 - **Supersedes:** локальный режим как единственный вариант из ADR-0006. Нативный протокол Ollama остаётся основным.
 
 ## Контекст

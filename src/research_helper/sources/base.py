@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Iterable, Mapping
-from typing import Any, Protocol
+from typing import Any, Protocol, runtime_checkable
 
 import httpx
 from pydantic import BaseModel, ConfigDict, Field
@@ -35,6 +35,29 @@ class PaperSource(Protocol):
 
     def search(self, query: str, limit: int) -> list[FoundPaper]:
         """Return up to ``limit`` papers; raises ``SourceError`` when the source is down."""
+        ...
+
+
+@runtime_checkable
+class TitlePaperSource(PaperSource, Protocol):
+    def search_title(self, title: str, limit: int) -> list[FoundPaper]:
+        """Return candidates for a title lead. The caller verifies the match."""
+        ...
+
+
+@runtime_checkable
+class FullTextPaperSource(PaperSource, Protocol):
+    def read_full_text(self, paper: Paper) -> list[str]:
+        """Return open article paragraphs or an empty list if no rendering is available."""
+        ...
+
+
+@runtime_checkable
+class CitationPaperSource(PaperSource, Protocol):
+    def find_cited_papers(
+        self, paper: Paper, question: str, excluded: set[str], limit: int
+    ) -> list[FoundPaper]:
+        """Resolve bibliographic records linked from this source in a relevant passage."""
         ...
 
 
