@@ -44,10 +44,10 @@ main { padding-block: clamp(2.4rem, 5vw, 4.5rem) 4rem; }
 .intro p { margin-top: .9rem; color: var(--muted); max-width: 62ch; font-size: .97rem; }
 .workbench { display: grid; grid-template-columns: minmax(0, 1fr) minmax(285px, .47fr); border: 1px solid var(--line); border-radius: .4rem; background: var(--paper); }
 .question-area { padding: clamp(1.15rem, 3vw, 2.2rem); min-width: 0; }
-label, legend { display: block; font-size: .86rem; font-weight: 680; }
+label { display: block; font-size: .86rem; font-weight: 680; }
 textarea, input:not([type=checkbox]) { width: 100%; color: var(--ink); background: var(--paper); border: 1px solid #8da296; border-radius: .25rem; padding: .56rem .72rem; outline-offset: 2px; min-height: 2.75rem; }
 textarea { resize: vertical; font-size: 1.06rem; padding: .8rem 1rem; margin-top: .55rem; min-height: 7rem; }
-textarea::placeholder, input::placeholder { color: #617369; }
+textarea::placeholder { color: #617369; }
 .form-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .65rem 1.45rem; margin-top: .8rem; }
 .primary, .secondary, .quiet { border: 1px solid transparent; border-radius: .25rem; padding: .54rem .9rem; min-height: 2.75rem; font-weight: 680; font-size: .87rem; }
 .primary { display: flex; align-items: center; justify-content: space-between; gap: 1.15rem; background: var(--accent); color: white; min-width: 10.1rem; }
@@ -67,19 +67,9 @@ input[type=checkbox] { accent-color: var(--accent); width: 1.04rem; height: 1.04
 .settings { border-left: 1px solid var(--line); padding: 1.35rem 1.45rem; background: #f0f3ee; }
 summary { cursor: pointer; }
 .settings summary { font-weight: 700; min-height: 2.75rem; padding-block: .48rem; }
-.settings-body { margin-top: .55rem; }
-.settings-body > input { margin-top: .3rem; }
 .subtle { color: var(--muted); font-size: .87rem; }
-#verifier { margin-top: .45rem; overflow-wrap: anywhere; }
-.number-grid { display: grid; grid-template-columns: 1fr 1fr; gap: .65rem; margin-block: 1rem; }
-.number-grid label:last-child { grid-column: span 2; display: flex; align-items: center; justify-content: space-between; gap: .4rem; }
-.number-grid label:last-child input { width: 5rem; }
-.number-grid input { margin-top: .25rem; }
-.providers { border: 0; padding: 0; margin: 1rem 0 0; }
-.providers legend { padding: 0; }
-.providers label { display: flex; align-items: center; min-height: 2.05rem; gap: .55rem; font-weight: 520; }
-.providers small { color: var(--muted); margin-left: auto; font-size: .73rem; }
-.providers .quiet { padding-inline: 0; margin-top: .22rem; }
+.number-grid { display: grid; gap: .65rem; margin-block: .55rem 1rem; }
+.number-grid label { display: grid; grid-template-columns: minmax(0, 1fr) 5rem; align-items: center; gap: .65rem; }
 .run-area { margin-top: 3rem; }
 .section-heading { display: flex; justify-content: space-between; align-items: end; border-bottom: 1px solid var(--line); padding-bottom: .85rem; }
 .section-heading p { margin-top: .3rem; }
@@ -101,6 +91,14 @@ summary { cursor: pointer; }
 .prose th, .prose td { padding: .4rem .55rem; border: 1px solid var(--line); }
 .prose blockquote { border-left: 2px solid var(--line); padding-left: 1rem; color: var(--muted); }
 .prose pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.citation { color: var(--accent); background: transparent; padding: 0 .22em; border: 0; text-decoration: underline; text-underline-offset: .15em; }
+.citation:hover { background: var(--accent-soft); }
+#citation-dialog { color: var(--ink); background: var(--paper); width: min(42rem, 100% - 2rem); max-height: 85dvh; border: 1px solid var(--line); border-radius: .4rem; padding: 0; overflow-wrap: anywhere; }
+#citation-dialog::backdrop { background: rgb(23 37 33 / .35); }
+.citation-heading { position: sticky; top: 0; display: flex; align-items: center; justify-content: space-between; padding: .5rem 1rem; background: var(--paper); border-bottom: 1px solid var(--line); }
+#citation-content { padding: 1rem; }
+#citation-content h3 { margin-bottom: .85rem; }
+#citation-content .entry + .entry { margin-top: 1rem; }
 .evidence-list { display: grid; gap: .95rem; margin-top: .9rem; }
 .entry + .entry { padding-top: .95rem; border-top: 1px solid var(--line); }
 .entry .meta { font-size: .82rem; color: var(--muted); margin-top: .25rem; }

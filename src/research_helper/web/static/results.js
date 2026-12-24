@@ -17,31 +17,97 @@ function spanId(item) {
   return `${s.paper_id}:${s.section_idx}:${s.sent_start}-${s.sent_end}`;
 }
 
-function renderClaims(result, papers) {
-  const decisions = new Map(result.verdicts.map((decision) => [decision.claim_id, decision]));
-  const fragments = new Map(result.evidence.map((item) => [spanId(item), item]));
-  const cited = new Set(result.cited_claim_ids);
-  const list = el('div', undefined, 'evidence-list');
-  for (const claim of result.claims) {
-    const item = el('article', undefined, 'entry');
-    const decision = decisions.get(claim.claim_id);
-    const modifier = decision?.label === 'REFUTES' ? ' error' : decision?.label === 'NEI' ? ' partial' : '';
-    const label = el('span', verdicts[decision?.label] || 'Ожидает проверки', `status-chip${modifier}`);
-    const summary = el('p', undefined, 'meta');
-    summary.append(label);
-    if (cited.has(claim.claim_id)) summary.append('В отчёте');
-    item.append(el('p', claim.text), summary);
-    if (decision?.reason) item.append(el('p', decision.reason, 'meta'));
-    const proof = el('div');
-    for (const id of claim.span_ids) {
-      const fragment = fragments.get(id);
-      if (fragment) proof.append(excerpt(fragment, papers.get(fragment.span.paper_id)));
-    }
-    if (proof.children.length) item.append(detail('Показать доказательства', proof));
-    list.append(item);
+function claimEntry(claim, context, inCitation = false) {
+  const item = el('article', undefined, 'entry');
+  const decision = context.decisions.get(claim.claim_id);
+  const modifier = decision?.label === 'REFUTES' ? ' error' : decision?.label === 'NEI' ? ' partial' : '';
+  const label = el('span', verdicts[decision?.label] || 'Ожидает проверки', `status-chip${modifier}`);
+  const summary = el('p', undefined, 'meta');
+  summary.append(label);
+  if (!inCitation && context.cited.has(claim.claim_id)) summary.append('В отчёте');
+  item.append(el('p', claim.text), summary);
+  if (decision?.reason) item.append(el('p', decision.reason, 'meta'));
+  const proof = el('div');
+  for (const id of claim.span_ids) {
+    const fragment = context.fragments.get(id);
+    if (fragment) proof.append(excerpt(fragment, inCitation ? null : context.papers.get(fragment.span.paper_id)));
   }
+  if (proof.children.length) item.append(inCitation ? proof : detail('Показать доказательства', proof));
+  return item;
+}
+
+function renderClaims(result, context) {
+  const list = el('div', undefined, 'evidence-list');
+  for (const claim of result.claims) list.append(claimEntry(claim, context));
   byId('panel-claims').replaceChildren(el('h3', 'Утверждения'),
     list.children.length ? list : empty('Утверждения не найдены.'));
+}
+
+// The report numbers distinct papers in order of first citation, not individual claims.
+export function citationGroups(result) {
+  const claims = new Map(result.claims.map((claim) => [claim.claim_id, claim]));
+  const groups = new Map();
+  for (const id of result.cited_claim_ids) {
+    const claim = claims.get(id);
+    if (!claim) continue;
+    if (!groups.has(claim.paper_id)) groups.set(claim.paper_id, []);
+    groups.get(claim.paper_id).push(claim);
+  }
+  return [...groups.values()];
+}
+
+function openCitation(number, claims, context) {
+  const dialog = byId('citation-dialog');
+  byId('citation-title').textContent = `Источник [${number}]`;
+  const paper = context.papers.get(claims[0].paper_id);
+  const title = el('h3');
+  if (paper) title.append(linkedTitle(paper.title, paper.url));
+  else title.textContent = 'Сведения о статье недоступны';
+  const items = claims.map((claim) => claimEntry(claim, context, true));
+  byId('citation-content').replaceChildren(title, ...items);
+  dialog.showModal();
+  dialog.scrollTop = 0;
+}
+
+export function citationMarkers(text, count) {
+  return [...text.matchAll(/\[([1-9]\d*(?:,\s*[1-9]\d*)*)\]/g)]
+    .filter((match) => match[1].split(',').every((number) => Number(number) <= count));
+}
+
+function linkCitations(report, result, context) {
+  const groups = citationGroups(result);
+  if (!groups.length) return;
+  const walker = document.createTreeWalker(report, NodeFilter.SHOW_TEXT);
+  const nodes = [];
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    if (node.parentElement.matches('h2') && ['Ограничения', 'Источники'].includes(node.data)) break;
+    if (!node.parentElement.closest('a, code, pre, h1, h2, h3, h4, h5, h6')) nodes.push(node);
+  }
+  for (const node of nodes) {
+    const markers = citationMarkers(node.data, groups.length);
+    if (!markers.length) continue;
+    const content = document.createDocumentFragment();
+    let offset = 0;
+    for (const match of markers) {
+      content.append(node.data.slice(offset, match.index));
+      const numbers = match[1].split(',');
+      if (numbers.length > 1) content.append('[');
+      for (const [index, raw] of numbers.entries()) {
+        const number = Number(raw);
+        if (index) content.append(', ');
+        const button = el('button', numbers.length === 1 ? match[0] : String(number), 'citation');
+        button.type = 'button';
+        button.setAttribute('aria-haspopup', 'dialog');
+        button.setAttribute('aria-label', `Открыть источник [${number}]`);
+        button.addEventListener('click', () => openCitation(number, groups[number - 1], context));
+        content.append(button);
+      }
+      if (numbers.length > 1) content.append(']');
+      offset = match.index + match[0].length;
+    }
+    content.append(node.data.slice(offset));
+    node.replaceWith(content);
+  }
 }
 
 function renderEvidence(result, papers) {
@@ -65,20 +131,6 @@ function renderPapers(result) {
     list.children.length ? list : empty('Статьи не найдены.'));
 }
 
-function renderProviders(result) {
-  const list = el('div', undefined, 'evidence-list');
-  for (const [name, html] of Object.entries(result.provider_html)) {
-    const article = el('article', undefined, 'entry');
-    article.append(el('h3', providerNames[name] || name));
-    const text = el('div', undefined, 'prose');
-    text.innerHTML = html; // FastAPI renders Markdown with raw HTML and images disabled.
-    article.append(text);
-    list.append(article);
-  }
-  byId('panel-providers').replaceChildren(el('h3', 'Ответы внешних систем'),
-    list.children.length ? list : empty('Внешние системы не вернули ответ.'));
-}
-
 function renderStatistics(result) {
   const stats = byId('panel-stats');
   stats.replaceChildren(el('h3', 'Статистика прогона'), metrics([
@@ -97,11 +149,18 @@ function renderStatistics(result) {
 }
 
 export function renderResult(result) {
-  byId('panel-report').innerHTML = result.report_html; // Same sanitized renderer as provider answers.
+  const report = byId('panel-report');
+  report.innerHTML = result.report_html; // FastAPI renders Markdown with raw HTML and images disabled.
   const papers = new Map(result.papers.map((item) => [item.paper.paper_id, item.paper]));
-  renderClaims(result, papers);
+  const context = {
+    papers,
+    decisions: new Map(result.verdicts.map((decision) => [decision.claim_id, decision])),
+    fragments: new Map(result.evidence.map((item) => [spanId(item), item])),
+    cited: new Set(result.cited_claim_ids),
+  };
+  renderClaims(result, context);
+  linkCitations(report, result, context);
   renderEvidence(result, papers);
   renderPapers(result);
-  renderProviders(result);
   renderStatistics(result);
 }

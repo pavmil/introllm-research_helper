@@ -54,6 +54,10 @@ def test_web_runs_expose_optional_journal_and_restore_private_history(tmp_path: 
         assert index.status_code == 200
         assert "HttpOnly" in index.headers["set-cookie"]
         assert "Показывать журнал" in index.text
+        assert 'name="model"' not in index.text
+        assert 'name="providers"' not in index.text
+        assert 'data-panel="providers"' not in index.text
+        assert 'id="panel-providers"' not in index.text
         assert client.get("/static/app.js").status_code == 200
         assert client.get("/healthz").json() == {"status": "ok"}
         assert client.get("/api/config").json()["verifier"] == "judge"
@@ -79,6 +83,8 @@ def test_web_runs_expose_optional_journal_and_restore_private_history(tmp_path: 
             release.set()
         completed = _terminal(client, run_id)
         assert completed["state"] == "complete"
+        assert completed["result"]["model"] == backend.default_model
+        assert completed["result"]["settings"]["providers"] == []
         assert completed["trace_saved"] is True
         assert "<script>" not in completed["result"]["report_html"]
         assert 'href="javascript:' not in completed["result"]["report_html"]

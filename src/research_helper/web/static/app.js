@@ -1,5 +1,5 @@
 import { byId, el, empty } from './dom.js';
-import { renderResult } from './results.js';
+import { renderResult } from './results.js?v=20261224';
 import { historyLabel, renderHistoryMetrics, renderTrace } from './trace.js';
 
 const runForm = byId('run-form');
@@ -112,10 +112,9 @@ async function loadRun() {
 
 function requestBody() {
   return {
-    question: question.value.trim(), model: byId('model').value,
+    question: question.value.trim(),
     max_papers: Number(byId('papers').value), perspectives: Number(byId('perspectives').value),
     questions_per_perspective: Number(byId('questions').value),
-    providers: [...runForm.querySelectorAll('[name="providers"]:checked')].map((input) => input.value),
     session_id: sessionId(),
   };
 }
@@ -144,36 +143,6 @@ runForm.addEventListener('submit', async (event) => {
     error.hidden = false;
   }
 });
-
-async function refreshProviders() {
-  const button = byId('refresh-providers');
-  button.disabled = true;
-  let available;
-  try { available = await api('/api/providers'); }
-  catch { available = undefined; }
-  for (const status of document.querySelectorAll('[data-provider]')) {
-    status.textContent = !available ? 'Нет связи' : available[status.dataset.provider] ? 'Доступен' : 'Выключен';
-  }
-  button.disabled = false;
-}
-
-async function configure() {
-  try {
-    const config = await api('/api/config');
-    const options = byId('models');
-    for (const name of config.models) {
-      const option = el('option');
-      option.value = name;
-      options.append(option);
-    }
-    byId('model').placeholder = config.model;
-    const verifier = byId('verifier');
-    verifier.textContent = config.verifier ? `Проверка · ${config.verifier}` : '';
-    verifier.hidden = !config.verifier;
-  } catch {
-    byId('model').placeholder = 'По умолчанию';
-  }
-}
 
 async function selectTrace(id) {
   savedId = id;
@@ -250,7 +219,6 @@ resultNav.addEventListener('click', (event) => {
   const selected = event.target.closest('button[data-panel]');
   if (selected) panel(selected.dataset.panel);
 });
-byId('refresh-providers').addEventListener('click', refreshProviders);
 byId('refresh-history').addEventListener('click', loadHistory);
 byId('previous-page').addEventListener('click', () => { page -= 1; loadHistory(); });
 byId('next-page').addEventListener('click', () => { page += 1; loadHistory(); });
@@ -259,6 +227,4 @@ window.addEventListener('hashchange', () => {
 });
 if (window.matchMedia('(max-width: 650px)').matches) byId('settings').open = false;
 navigate();
-configure();
-refreshProviders();
 loadRun();

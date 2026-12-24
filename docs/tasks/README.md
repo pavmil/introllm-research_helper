@@ -38,6 +38,10 @@
 | [T-0015](0015-merge-evidence-coverage.md) | Объединить улучшения покрытия и трассировку | agent | done |
 | [T-0016](0016-fastapi-web-app.md) | Выпустить веб-приложение SciStorm в контейнере | agent | done |
 | [T-0017](0017-collapse-trace-tree.md) | Сворачивать ветки дерева спанов | agent | done |
+| [T-0018](0018-simplify-web-settings.md) | Упростить настройки веб-приложения | agent | done |
+| [T-0019](0019-report-citations.md) | Открывать доказательства по ссылкам отчёта | agent | done |
+| [T-0020](0020-web-launch-guide.md) | Описать запуск веб-приложения SciStorm | agent | done |
+| [T-0021](0021-align-run-settings.md) | Выровнять поля настроек прогона | agent | done |
 
 Задачи людей на неделю 1 — в [плане недели](../plans/week-01.md):
 - ключ S2;
