@@ -1,0 +1,200 @@
+- id: val-002
+  question: "How do ColBERT and ColBERTv2 reduce the computation and storage needed for passage search?"
+- id: val-005
+  question: "What can go wrong with a fixed set of hard negatives in dense retrieval, and how do different sampling strategies address it?"
+- id: val-006
+  question: "How do RocketQA and TAS-Balanced choose training examples, and what evidence supports training on one consumer GPU?"
+- id: val-007
+  question: "How do RocketQAv2 and AR2 get a retriever and a reranker to improve each other during training?"
+- id: val-008
+  question: "Without manual relevance labels, how do Contriever and E5 learn to retrieve documents and how do their BEIR results compare with BM25?"
+- id: val-010
+  question: "How much evidence do GTR and RepLLaMA provide that model size alone predicts retrieval gains in a new domain?"
+- id: val-011
+  question: "How do HyDE and query2doc turn generated text into search results, and what evidence is there for use with BM25?"
+- id: val-012
+  question: "How could I adapt a dense retriever to a specialized collection with a few labeled query–document pairs or with only unlabeled documents?"
+- id: val-013
+  question: "What are two ways to train a search system with a large model without running it for every user query?"
+- id: val-014
+  question: "How do generative sequence-to-sequence rankers and BERT classifiers turn model predictions into an ordering of search results?"
+- id: val-015
+  question: "What do RankVicuna and RankZephyr tell us about replacing GPT-4 for listwise reranking across collections without losing quality?"
+- id: val-017
+  question: "For short factual answers, how do DrQA and DensePhrases differ in what they retrieve and what they have to read at query time?"
+- id: val-019
+  question: "How can the model that reads passages teach a QA system to rank them, and where does its feedback affect retrieval?"
+- id: val-020
+  question: "How can multi-hop search find evidence that barely resembles the original question, with and without links between documents?"
+- id: val-023
+  question: "How can a language model decide when to search again while writing an answer? Compare the signals used by different approaches."
+- id: val-026
+  question: "How do writing systems, linguistic similarity and pretraining data affect cross-lingual transfer? When is labeling a few target-language examples worthwhile?"
+- id: val-027
+  question: "How did XLM-R and Glot500-m change performance on languages with different amounts of data? What factors besides language coverage mattered?"
+- id: val-028
+  question: "How much did back-translation help English–German and Turkish–English translation? What changes when parallel data are scarce and we must choose a generation method?"
+- id: val-032
+  question: "Which components can be reused across languages according to layer ablation and vocabulary replacement experiments?"
+- id: val-034
+  question: "How do ByT5 and CANINE represent multilingual text without a fixed subword vocabulary, and how do they handle the cost of longer inputs?"
+- id: val-035
+  question: "How can different translation models learn from two monolingual corpora without human translations, and where does their supervision come from?"
+- id: val-036
+  question: "How does the geometry of word embeddings affect bilingual dictionary induction, and what changes when the languages are trained together instead of aligned afterwards?"
+- id: val-037
+  question: "How can a multilingual QA benchmark capture real information needs and also compare answers to equivalent questions across languages?"
+- id: val-038
+  question: "How do international and India-focused translation benchmarks differ in sentence origin and language coverage, and why combine them?"
+- id: val-039
+  question: "How did collaborative African-language projects build and evaluate translation and named entity recognition datasets? How broad was the coverage in each case?"
+- id: val-040
+  question: "How do language-specific encoders help mine parallel text for low-resource languages, and how does NLLB use experts for translation? How were the mined pairs and translation quality evaluated?"
+- id: val-041
+  question: "Which automated translation metrics can work with or without a reference translation, and how was agreement with human judgments measured?"
+- id: val-042
+  question: "How did XTREME-R change the range of tasks and languages in XTREME, and what can its diagnostics reveal about multilingual encoders?"
+- id: val-043
+  question: "How did translating test examples compare with multilingual encoders on the original XNLI benchmark? How should the later XLM gain be interpreted?"
+- id: val-044
+  question: "How do mBART pretraining and multilingual fine-tuning on ML50 differ? Which baselines explain their reported BLEU gains?"
+- id: val-045
+  question: "With little parallel text, how did neural translation compare with statistical systems after transferring a model from another language pair or tuning on the target pair alone?"
+- id: val-048
+  question: "What accuracy should we expect when building a dictionary from English news and Russian legal texts without a seed dictionary, given results on English–Russian and English–Chinese alignment?"
+- id: val-050
+  question: "How should a team use GPT's WMT22 system rankings to decide whether to replace human release checks for a new translation language pair?"
+- id: val-052
+  question: "How do multi-query and grouped-query attention trade off memory bandwidth and model quality during decoding?"
+- id: val-054
+  question: "How much do Medusa and Hydra++ speed up decoding, and how much throughput is gained by switching from Medusa to Hydra++?"
+- id: val-055
+  question: "What speedups did speculative decoding achieve on T5-XXL and Chinchilla, and how did each method preserve the distribution of generated text?"
+- id: val-056
+  question: "How do Draft & Verify and LayerSkip draft and verify tokens? Which can accelerate an existing checkpoint without retraining it?"
+- id: val-057
+  question: "What speedups did ReDrafter and Lookahead Decoding achieve on different tasks and devices? Which result explicitly measures strong scaling across GPUs?"
+- id: val-058
+  question: "How do PagedAttention and vAttention reduce KV cache fragmentation, and how does each memory layout affect the choice of attention kernel?"
+- id: val-059
+  question: "Many chatbot requests share a system prompt. How do Prompt Cache and Hydragen reuse work, and which part of the response does each speed up?"
+- id: val-060
+  question: "How do SARATHI and DistServe handle long incoming prompts alongside ongoing generation, and what hardware resources shape each strategy?"
+- id: val-061
+  question: "What improvements did Sarathi-Serve and Llumnix report under tail latency constraints, and how should a service operator compare them?"
+- id: val-062
+  question: "Which methods can shrink an LLM's KV cache without further training, and when do they decide which tokens to keep?"
+- id: val-063
+  question: "How can a Transformer distribute KV cache memory unevenly, and what patterns in attention justify those choices?"
+- id: val-065
+  question: "What end-to-end inference speedup over a Transformer can we infer from the Mamba and Mamba-2 results? How credible is a tenfold estimate?"
+- id: val-066
+  question: "How do Jamba and Zamba combine Mamba with attention while limiting the parameter cost of the hybrid model?"
+- id: val-067
+  question: "How did the transition from S4 to S5 change the state-space layer and its computation?"
+- id: val-070
+  question: "How does sparse routing expand model capacity, and which experts process a token in Mixtral 8x7B?"
+- id: val-071
+  question: "Which routing strategies help prevent underused experts in a mixture-of-experts model, and what does each control?"
+- id: val-072
+  question: "How do MegaBlocks and Tutel adapt GPU execution to unpredictable expert workloads in mixture-of-experts models?"
+- id: val-073
+  question: "What design choices in DeepSeek models reduce duplication among experts and the memory needed for attention?"
+- id: val-075
+  question: "How would you use the FlexGen and Splitwise benchmarks to estimate the cheaper way to serve interactive OPT-175B requests at equal latency?"
+- id: val-079
+  question: "What contrasting answer pairs can reveal when a judge prefers a persuasive but flawed response?"
+- id: val-080
+  question: "Do LLM judges favor longer answers more than people do, and how does correcting for length affect AlpacaEval rankings?"
+- id: val-081
+  question: "What can we infer about agreement with human graders from the results reported for JudgeLM and Prometheus?"
+- id: val-084
+  question: "How can an LLM judge check multiple requirements in a prompt and show how they led to its final score?"
+- id: val-085
+  question: "What evidence should we seek before using a summary metric to rank current systems or assess individual summaries?"
+- id: val-086
+  question: "How do MoverScore and BARTScore assess a paraphrased summary, and what comparison text does each require?"
+- id: val-087
+  question: "How much can a higher ROUGE score on dialogue than on news tell us about summary quality for customer service calls?"
+- id: val-088
+  question: "Which methods can help an editor locate a factual inconsistency in a summary and classify the error?"
+- id: val-089
+  question: "Which design choices helped inference and question-answering methods check factual consistency on SummaC, and what happened when they were combined?"
+- id: val-090
+  question: "With only a source document and its summary, what would QuestEval and AlignScore each measure?"
+- id: val-091
+  question: "What do BART and PEGASUS reconstruct during pretraining, and how closely does each task resemble summarization?"
+- id: val-092
+  question: "How do pointer-generator networks and bottom-up attention help preserve source details, and what can prevent repetition?"
+- id: val-095
+  question: "Why can high-probability token choices lead to repetition, and how do nucleus and locally typical sampling change the selection rule?"
+- id: val-096
+  question: "Why might a summarizer trained on news miss key details in patents, and how have models for scientific papers addressed long document structure?"
+- id: val-097
+  question: "How do BERT-based summarizers choose which sentences to keep from a document or a lecture transcript?"
+- id: val-098
+  question: "How do the writing task and training data for extreme news summarization compare with those for scientific TLDRs?"
+- id: val-099
+  question: "Which dataset better fits a tool for drafting related work, Multi-News or Multi-XScience? How do their inputs and expected outputs differ?"
+- id: val-100
+  question: "How do MAUVE and n-gram distribution metrics account for both quality and diversity in a collection of generated texts?"
+- id: val-102
+  question: "How were questions created for PlotQA and ChartQA, and where could a fixed set of answer choices fail?"
+- id: val-104
+  question: "How are responses scored in MMBench and SEED-Bench, and where do people or language models intervene?"
+- id: val-105
+  question: "I need to digitize two kinds of material, scientific papers with equations and handwritten notes. What can I infer from the outputs and evaluations of Nougat and TrOCR?"
+- id: val-106
+  question: "How do Video-LLaMA and Video-ChatGPT learn to discuss video, and what evidence is there that they can use the soundtrack?"
+- id: val-108
+  question: "How do DePlot and MatCha learn to work with charts, and which model handles the numbers in each approach?"
+- id: val-109
+  question: "How do TimeChat and MovieChat help a language model keep track of events in a long video?"
+- id: val-112
+  question: "What approaches help vision-language models learn from unreliable web captions, and where does each get its training targets?"
+- id: val-113
+  question: "What are two ways to pretrain document readers from images without transcribing every page by hand?"
+- id: val-114
+  question: "How could I test whether an assistant follows specific events in an hour-long video and uses information beyond the frames?"
+- id: val-115
+  question: "How have researchers used timing information to train text-to-video retrieval systems, and which part of learning does it affect?"
+- id: val-116
+  question: "Which experiments expose small visual details that multimodal assistants miss, and what model changes help?"
+- id: val-119
+  question: "How do learned CLIP prompts compare with hand-written ones given a few labeled images, and what changes when the test includes new classes?"
+- id: val-121
+  question: "How did two studies make typical answers harder to guess in visual question answering, and what happened to accuracy?"
+- id: val-122
+  question: "Can vision-language models tell captions with the same words in different orders apart? What training change helped?"
+- id: val-125
+  question: "How much of the drop from MMMU to MMMU-Pro can we attribute to reading questions inside images, given the changes to the benchmark? How could we isolate that effect?"
+- id: val-126
+  question: "How do ReAct and Toolformer decide when to use a tool and what to do with its output?"
+- id: val-127
+  question: "How do examples for training API assistants differ when they record a sequence of calls or a conversation with a user?"
+- id: val-128
+  question: "An assistant often gets partway through a task. How would AgentBoard and tau-bench help tell where it advances and how reliably it finishes?"
+- id: val-131
+  question: "How can a web agent find the right control on a crowded page, and which errors persist after filtering?"
+- id: val-132
+  question: "How do OSWorld and AndroidWorld make app tasks repeatable? How would you test sensitivity to small changes in those tasks?"
+- id: val-134
+  question: "How large were the gains over chain-of-thought prompting for Tree of Thoughts on the Game of 24 and for RAP in planning? How comparable are the gains?"
+- id: val-135
+  question: "How do LATS and Reflexion use feedback after a failed action, and when can it change the next decision?"
+- id: val-136
+  question: "How do Voyager and Generative Agents store experience and reuse it when deciding what to do in a new situation?"
+- id: val-137
+  question: "How do LiveCodeBench and DS-1000 reduce the risk of rewarding memorized code, and how do their approaches differ?"
+- id: val-138
+  question: "How do the number of attempts and the choice of test cases affect what a HumanEval score tells us about code correctness?"
+- id: val-141
+  question: "How did MultiPL-E and HumanEval-X adapt HumanEval beyond Python, and what can researchers compare with each benchmark?"
+- id: val-142
+  question: "How can a system choose a few promising programs from many generated candidates, and which signals can it use?"
+- id: val-144
+  question: "Why might studies of self-correction without external feedback reach different conclusions across tasks and evaluation criteria?"
+- id: val-149
+  question: "What do results on GSM1k and GSM-Symbolic tell us about generalization from GSM8K and possible memorization by individual models?"
+- id: val-150
+  question: "How do Lean-STaR and Goedel-Prover create new training examples for theorem proving, and which examples feed the next round of training?"

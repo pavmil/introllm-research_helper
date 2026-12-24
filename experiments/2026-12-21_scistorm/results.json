@@ -1,0 +1,7 @@
+{
+  "questions": 100,
+  "facts": 1405,
+  "supported_facts": 1193,
+  "csr": 0.8491103202846975,
+  "confirmed_completeness": 0.5033333333333333
+}

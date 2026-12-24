@@ -1,0 +1,24 @@
+date: '2026-12-21'
+commit: e6ee064dd1d8311b3ecab361df076670130b20b9
+dataset: scistorm_v31
+budget: ui
+models:
+  qwen3.8:27b-q4_K_M:
+    digest: 25b843619e944cd0ae6069f94ff4e5e26a16e109ccbc0a66a0f05979ed70098e
+    context: 16384
+  gpt-oss:20b:
+    digest: f38aa0c53da5f8c49d08c43a99df24ff53167fe68e24664a7777288e7656fdfe
+    context: 4096
+settings:
+  max_papers: 8
+  perspectives: 2
+  questions_per_perspective: 2
+  max_claims_per_answer: 4
+  results_per_query: 6
+  providers: []
+  max_evidence_chars: 30000
+catalogs:
+  - openalex
+  - arxiv
+judge: codex
+judge_model: gpt-6.3-astra
