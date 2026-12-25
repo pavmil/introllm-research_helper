@@ -1,4 +1,4 @@
-"""Сверка числовых результатов по тезисам SciStorm и сохранённым решениям Codex."""
+"""Локальный поиск чисел в цитатах или пересчёт архивной оценки по готовым решениям."""
 
 import hashlib
 import json
@@ -41,6 +41,52 @@ def candidates(text: str) -> list[dict]:
         unit = (m["unit"] or "").strip()
         rows.append(dict(start=start, end=end, raw=text[start:end], value=value, unit=unit))
     return rows
+
+
+def literals(text: str) -> list[tuple[Decimal, str]]:
+    """Учитываем запись единиц и границы диапазона. Значения не округляем."""
+    text = text.replace(r"\%", "%").replace(r"\times", "×").replace("$", " ")
+    text = re.sub(r"−(\d+(?:\.\d+)?)-\1(?![\d.])", r"−\1", text)
+    text = re.sub(r"(?<=\d)--(?=\d)", "–", text)
+    text = re.sub(r"(?<=\d),(?=\d{1,2}(?!\d))", ".", text)
+    text = re.sub(r"(?<=\d)\s*percent\b", "%", text)
+    text = re.sub(r"(?<=\d)\s*times\b", "×", text)
+    text = re.sub(r"(?<=\d)\s+(?=[%×])", "", text)
+    units = {"×": "x", "X": "x", "k": "K", "million": "M", "billion": "B", "thousand": "K"}
+    tokens = candidates(text)
+    result = []
+    for i, token in enumerate(tokens):
+        unit = token["unit"]
+        if not unit and i + 1 < len(tokens):
+            right = tokens[i + 1]
+            if text[token["end"] : right["start"]].strip() in {"-", "–", "—", "to"}:
+                unit = right["unit"]
+        result.append((Decimal(token["value"]), units.get(unit, unit)))
+    return result
+
+
+def check_local(_folder: Path, answers: dict) -> dict:
+    """Каждое вхождение ищем только среди цитат его тезиса."""
+    from check_quotes import cited_spans
+
+    rows = {}
+    found = total = 0
+    for key, answer in answers.items():
+        rows[key] = []
+        spans = {sid: literals(s["text"]) for sid, s in cited_spans(answer).items()}
+        claims = {c["claim_id"]: c for c in answer["claims"]}
+        for cid in answer["cited_claim_ids"]:
+            claim = claims[cid]
+            for value, unit in literals(claim["text"]):
+                hits = [sid for sid in claim["span_ids"] if (value, unit) in spans[sid]]
+                total += 1
+                found += bool(hits)
+                number = f"{value}{unit}"
+                rows[key].append({"claim": cid, "number": number, "matches": hits})
+                if len(answers) == 1:
+                    sys.stdout.write(f"{cid} · {number} → {', '.join(hits) or 'не найдено'}\n")
+    sys.stdout.write(f"Числа в цитатах · найдено {found} · всего вхождений {total}\n")
+    return {"number_presence": {"matched": found, "total": total}, "by_id": rows}
 
 
 def outcome(row: dict) -> str:
@@ -112,4 +158,4 @@ if __name__ == "__main__":
         sys.path.insert(0, str(Path(__file__).resolve().parent))
     from replay import run_audit
 
-    run_audit("numbers", "Подтверждено числовых результатов", audit)
+    run_audit("numbers", "Подтверждено числовых результатов", audit, check_local)

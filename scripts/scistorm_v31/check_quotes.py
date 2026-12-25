@@ -3,6 +3,7 @@
 import gzip
 import hashlib
 import json
+import re
 import sys
 import unicodedata
 from pathlib import Path
@@ -82,6 +83,57 @@ def cited_spans(answer: dict) -> dict:
     return used
 
 
+def references(answer: dict):
+    """Строим адреса из ID, произвольные ссылки из ответа не открываем."""
+    papers = {p["paper"]["paper_id"]: p["paper"] for p in answer["papers"]}
+    for sid, span in cited_spans(answer).items():
+        paper = papers[span["paper_id"]]
+        article = paper.get("arxiv_id") or ""
+        acl = re.fullmatch(
+            r"10\.18653/v1/([0-9]{4}\.[a-z0-9-]+\.[0-9]+)", (paper.get("doi") or "").lower()
+        )
+        section = span["section_path"]
+        url = ""
+        if acl and section == "abstract":
+            url = f"https://aclanthology.org/{acl[1]}/"
+        elif re.fullmatch(r"[0-9]{4}\.[0-9]{4,5}(?:v[1-9][0-9]*)?", article):
+            kind = {"abstract": "abs", "arXiv HTML": "html"}.get(section)
+            if kind:
+                url = f"https://arxiv.org/{kind}/{article}"
+        yield sid, span["text"], url
+
+
+def source_file(folder: Path, url: str) -> Path:
+    # Адреса выше состоят только из разрешённых ID и фиксированных имён разделов.
+    kind, article = url.rstrip("/").split("/")[-2:]
+    return folder / f"{kind}-{article}.json"
+
+
+def check_local(folder: Path, answers: dict) -> dict:
+    """Различаем несовпадение цитаты и отсутствие локальной копии."""
+    rows = {}
+    found = checked = total = 0
+    for key, answer in answers.items():
+        rows[key] = {}
+        for sid, text, url in references(answer):
+            total += 1
+            path = source_file(folder, url) if url else None
+            status = "no_source" if url else "unsupported"
+            if path and path.is_file():
+                doc = json.loads(path.read_bytes())
+                if doc["url"] != url or not doc["parts"]:
+                    raise ValueError(f"Проверьте копию {path.name}")
+                checked += 1
+                ok = matches(text, doc["parts"], html="/html/" in url)
+                found += ok
+                status = "matched" if ok else "not_found"
+            rows[key][sid] = {"url": url, "status": status}
+    sys.stdout.write(f"Цитаты · найдено {found} · проверено {checked} · всего {total}\n")
+    if checked < total:
+        sys.stdout.write(f"Не все источники доступны в {folder}. Скачивание не запускалось.\n")
+    return {"quotes": {"matched": found, "checked": checked, "total": total}, "by_id": rows}
+
+
 def audit(folder: Path, answers: dict) -> dict[str, tuple[int, int]]:
     sources = load_sources(folder)
     counts = {}
@@ -109,4 +161,4 @@ if __name__ == "__main__":
         sys.path.insert(0, str(Path(__file__).resolve().parent))
     from replay import run_audit
 
-    run_audit("quotes", "Найдено фрагментов в источниках", audit)
+    run_audit("quotes", "Найдено фрагментов в источниках", audit, check_local)

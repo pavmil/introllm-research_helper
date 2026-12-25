@@ -26,6 +26,62 @@ def command(script: str, *args: str) -> subprocess.CompletedProcess[str]:
 
 
 class TestSciStormEvaluation(unittest.TestCase):
+    def test_local_checks_and_explicit_download(self) -> None:
+        span = {
+            "paper_id": "P",
+            "section_idx": 0,
+            "sent_start": 0,
+            "sent_end": 0,
+            "section_path": "abstract",
+            "text": "Gain of 3% to 15%.",
+        }
+        answer = {
+            "papers": [{"paper": {"paper_id": "P", "arxiv_id": "2303.07678"}}],
+            "claims": [
+                {
+                    "paper_id": "P",
+                    "claim_id": "C1",
+                    "span_ids": ["P:0:0-0"],
+                    "text": "BM25 gained 3–15% and 21%.",
+                }
+            ],
+            "cited_claim_ids": ["C1"],
+            "evidence": [{"span": span}, {"span": dict(span, section_idx=1, text="21%")}],
+        }
+        with TemporaryDirectory() as temp, patch.object(sys, "path", [str(SCRIPTS), *sys.path]):
+            root = Path(temp)
+            path = root / "results/01_comparison_100/val-011/result.json"
+            path.parent.mkdir(parents=True)
+            path.write_text(json.dumps(answer), encoding="utf-8")
+            args = ["--input", temp, "--id", "val-011"]
+            result = command("numbers_review.py", *args)
+            assert "найдено 2 · всего вхождений 3" in result.stdout
+            assert command("numbers_review.py", *args, "--online").returncode == 2
+            assert "проверено 0 · всего 1" in command("check_quotes.py", *args).stdout
+            assert command("download_sources.py", temp).returncode == 0
+            assert command("download_sources.py", temp, "--online").returncode == 2
+            assert not (root / "sources").exists()
+            loader = runpy.run_path(str(SCRIPTS / "download_sources.py"))
+            page = loader["Article"](False)
+            page.feed('<blockquote class="abstract">Abstract: Gain of 3% to 15%.</blockquote>')
+            url = "https://arxiv.org/abs/2303.07678"
+            fetch = Mock(return_value={"url": url, "parts": page.parts})
+            main = loader["main"]
+            with (
+                patch.dict(main.__globals__, download=fetch),
+                patch.object(sys, "argv", ["download_sources.py", temp, "--online", "--all"]),
+            ):
+                main()
+                main()
+            fetch.assert_called_once_with(url)
+            assert "найдено 1 · проверено 1" in command("check_quotes.py", *args).stdout
+
+    def test_literal_values_and_units(self) -> None:
+        parse = runpy.run_path(str(SCRIPTS / "numbers_review.py"))["literals"]
+        assert parse("3–15%") == parse(r"3.0% to 15\%")
+        for other in ("13%", "3x", "−3%", "3.1%"):
+            assert parse("3%") != parse(other)
+
     def test_published_scores(self) -> None:
         rows = [json.loads(line) for line in (RUN / "scores.jsonl").read_bytes().splitlines()]
         assert len(rows) == len({r["id"] for r in rows}) == 100

@@ -84,15 +84,65 @@ def read_originals(archive: Path, scores: Rows) -> Rows:
     return answers
 
 
-def run_audit(field: str, label: str, audit: Callable[[Path, Rows], Counts]) -> None:
+def read_run(path: Path, chosen: str | None) -> tuple[Path, Rows]:
+    """Читаем только сохранённые ответы основной выборки."""
+    single = path.is_file()
+    folder = path.parent if single else path
+    if single and folder.name.startswith("val-"):
+        folder = folder.parent
+    if (folder / "results").is_dir():
+        folder = folder / "results"
+    if (folder / "01_comparison_100").is_dir():
+        folder = folder / "01_comparison_100"
+    root = folder.parent if folder.name == "01_comparison_100" else folder
+    if root.name == "results":
+        root = root.parent
+    files = [path] if single else sorted(folder.glob("val-*/result.json"))
+    answers = {}
+    for file in files:
+        key = file.parent.name
+        if single and not key.startswith("val-") and chosen:
+            key = chosen
+        if chosen is None or chosen == key:
+            answer = json.loads(file.read_bytes())
+            if answer.get("halted") or not key.startswith("val-"):
+                raise ValueError(f"{key} — нужен завершённый ответ val-XXX")
+            answers[key] = answer
+    if not answers:
+        raise ValueError("Нет ответов. Проверьте путь к прогону и --id")
+    return root / "sources", answers
+
+
+def run_audit(
+    field: str,
+    label: str,
+    audit: Callable[[Path, Rows], Counts],
+    local: Callable[[Path, Rows], Rows],
+) -> None:
     """Без параметров складываем счётчики. С исходниками сверяем каждый ID."""
-    parser = argparse.ArgumentParser(description=label)
+    parser = argparse.ArgumentParser(
+        description="Без параметров — архивная сводка. С --input — локальная проверка без LLM.",
+        allow_abbrev=False,
+    )
+    parser.add_argument("--input", type=Path, help="Свой прогон или val-XXX/result.json")
+    parser.add_argument("--id", help="Один вопрос своего прогона")
+    parser.add_argument("--report", type=Path, help="Сохранить подробности в новый файл JSON")
     parser.add_argument("--archive", type=Path, help="Каталог выгрузки с папкой results")
     parser.add_argument("--data", type=Path, help="Каталог results-174 с данными проверки")
     args = parser.parse_args()
+    if args.input and (args.archive or args.data):
+        parser.error("Укажите либо --input, либо архивные --archive и --data")
+    if (args.id or args.report) and not args.input:
+        parser.error("Для --id и --report нужен --input")
     if bool(args.archive) != bool(args.data):
         parser.error("Для сверки укажите вместе --archive и --data")
     try:
+        if args.input:
+            result = local(*read_run(args.input, args.id))
+            if args.report:
+                with args.report.open("x", encoding="utf-8") as file:
+                    json.dump(result, file, ensure_ascii=False, indent=2)
+            return
         scores = read_scores()
         counts = {}
         for key, row in scores.items():
