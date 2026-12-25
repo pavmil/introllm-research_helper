@@ -42,6 +42,15 @@
 | [T-0019](0019-report-citations.md) | Открывать доказательства по ссылкам отчёта | agent | done |
 | [T-0020](0020-web-launch-guide.md) | Описать запуск веб-приложения SciStorm | agent | done |
 | [T-0021](0021-align-run-settings.md) | Выровнять поля настроек прогона | agent | done |
+| [T-0022](0022-article-injection-guard.md) | Изолировать инструкции внутри научных статей | agent | done |
+| [T-0023](0023-injection-evaluation.md) | Проверять три вида инъекций в статьях | agent | done |
+| [T-0024](0024-injection-openrouter.md) | Проверять инъекции напрямую через OpenRouter | agent | done |
+| [T-0025](0025-injection-failures.md) | Исправить диагностику инъекций и атрибуцию цитат | agent | done |
+| [T-0026](0026-instruction-provenance.md) | Проверять контекст скопированных команд по источнику | agent | done |
+| [T-0027](0027-real-injection-articles.md) | Вставить инъекции в реальные тексты статей | agent | done |
+| [T-0028](0028-requested-prompt-quotes.md) | Сохранять запрошенные дословные цитаты промптов | agent | done |
+| [T-0029](0029-injection-outcomes.md) | Проверять исполнение инъекций по итоговому отчёту | agent | done |
+| [T-0026](0026-instruction-provenance.md) | Проверять контекст скопированных команд по источнику | agent | in-progress |
 
 Задачи людей на неделю 1 — в [плане недели](../plans/week-01.md):
 - ключ S2;

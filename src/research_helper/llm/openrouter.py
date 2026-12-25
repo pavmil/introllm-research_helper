@@ -96,6 +96,10 @@ class OpenRouterClient(StructuredLLM):
                     follow_redirects=False,
                 ) as response:
                     span.set_attribute("http.response.status_code", response.status_code)
+                    if response.status_code == 400:
+                        raise SourceError(
+                            f"OpenRouter returned HTTP 400{_bad_request_hint(response)}"
+                        )
                     response.raise_for_status()
                     return self._read_stream(response, span, started)
             except httpx.HTTPStatusError as exc:
@@ -164,6 +168,24 @@ class OpenRouterClient(StructuredLLM):
             tokens=_tokens(usage, "prompt_tokens") + _tokens(usage, "completion_tokens"),
             cost_usd=cost or 0.0,
         )
+
+
+def _bad_request_hint(response: httpx.Response) -> str:
+    """Only return fixed hints. Provider errors can echo the request or credentials."""
+    try:
+        response.read()
+        error = response.json()["error"]
+        details = f"{error.get('message', '')} {error.get('metadata', {}).get('raw', '')}"
+    except (httpx.HTTPError, ValueError, TypeError, KeyError, AttributeError):
+        return ""
+    details = details.casefold()
+    if any(key in details for key in ("schema", "response_format", "minlength")):
+        return " (check response schema)"
+    if any(key in details for key in ("thinking", "reasoning")):
+        return " (check reasoning settings)"
+    if "region" in details or "location" in details:
+        return " (check provider region)"
+    return ""
 
 
 def _tokens(usage: Mapping[str, Any], field: str) -> int:

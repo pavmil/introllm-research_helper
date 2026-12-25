@@ -19,6 +19,10 @@ from itertools import zip_longest
 from pydantic import BaseModel, ConfigDict, Field
 
 from research_helper.agents.coverage import coverage_shortlist, matches_reference, rank_for_target
+from research_helper.agents.instruction_context import (
+    copies_standalone_instruction,
+    requested_examples,
+)
 from research_helper.agents.reread import supporting_paragraph
 from research_helper.agents.schemas import (
     MAX_METHOD_QUERIES,
@@ -190,23 +194,22 @@ class Prompts:
     @classmethod
     def load(cls, version: str | None = None) -> Prompts:
         """Load current prompts, or one explicit historical version for every role."""
-        common_version = "v1" if version is None else version
         return cls(
-            planner=load_prompt(f"mvp/planner.{common_version}"),
-            expert=load_prompt(f"mvp/expert.{common_version}"),
-            verifier=load_prompt(f"mvp/verifier.{version or 'v2'}"),
-            writer=load_prompt(f"mvp/writer.{common_version}"),
-            verifier_scope=load_prompt("mvp/verifier_scope.v1") if version is None else None,
+            planner=load_prompt(f"mvp/planner.{version or 'v1'}"),
+            expert=load_prompt(f"mvp/expert.{version or 'v3'}"),
+            verifier=load_prompt(f"mvp/verifier.{version or 'v4'}"),
+            writer=load_prompt(f"mvp/writer.{version or 'v2'}"),
+            verifier_scope=load_prompt("mvp/verifier_scope.v2") if version is None else None,
             method_search=load_prompt("mvp/search_methods.v1") if version is None else None,
             verifier_scope_review=(
-                load_prompt("mvp/verifier_scope_review.v1") if version is None else None
+                load_prompt("mvp/verifier_scope_review.v3") if version is None else None
             ),
             coverage_plan=load_prompt("mvp/coverage_plan.v2") if version is None else None,
-            coverage_expert=load_prompt("mvp/expert_coverage.v2") if version is None else None,
-            repair_scope=load_prompt("mvp/repair_scope.v1") if version is None else None,
-            repair_reread=load_prompt("mvp/repair_scope.v2") if version is None else None,
-            coverage_followup=load_prompt("mvp/coverage_followup.v1") if version is None else None,
-            coverage_outcome=load_prompt("mvp/coverage_outcome.v1") if version is None else None,
+            coverage_expert=load_prompt("mvp/expert_coverage.v4") if version is None else None,
+            repair_scope=load_prompt("mvp/repair_scope.v3") if version is None else None,
+            repair_reread=load_prompt("mvp/repair_scope.v4") if version is None else None,
+            coverage_followup=load_prompt("mvp/coverage_followup.v2") if version is None else None,
+            coverage_outcome=load_prompt("mvp/coverage_outcome.v2") if version is None else None,
         )
 
 
@@ -292,6 +295,7 @@ def run_research(
         with observe("phase", "Извлечение утверждений") as span:
             if run.targets and run.prompts.coverage_expert is not None:
                 _extract_coverage_claims(run, run.prompts.coverage_expert)
+                _recover_requested_examples(run)
             else:
                 _extract_claims(run, plan)
             span.set_attribute("scistorm.output_ids", tuple(c.claim_id for c in run.result.claims))
@@ -346,8 +350,17 @@ def _llm_step[T: BaseModel](
         },
     ) as span:
         run.guard.check_step(step, dict(payload))
+        # Historical expert templates placed evidence in the system message.
+        # Keep their role instructions, but supply the data only in the user message.
+        if "evidence" in prompt.system.get_identifiers():
+            evidence = values.pop("evidence")
+            messages = prompt.render(**values, evidence="")
+            user = messages[-1].content + f"\n\n<<<EVIDENCE_JSON\n{evidence}\nEVIDENCE_JSON>>>"
+            messages[-1] = messages[-1].model_copy(update={"content": user})
+        else:
+            messages = prompt.render(**values)
         reply = client.complete_json(
-            prompt.render(**values),
+            messages,
             schema,
             prompt=prompt.name,
             json_schema=json_schema if json_schema is not None else wire_schema(schema),
@@ -603,7 +616,7 @@ def _collect_evidence(
         run.say(f"{name}: {len(spans)} фрагментов за {reply.seconds:.0f} с")
     collected = unique_spans(evidence)
     run.result.evidence = select_evidence(
-        collected, run.settings.max_evidence_chars, cost=lambda e: len(_evidence_line(run, e))
+        collected, run.settings.max_evidence_chars, cost=lambda e: _evidence_cost(run, e)
     )
     if len(run.result.evidence) < len(collected):
         run.warn(
@@ -638,7 +651,7 @@ def _read_primary_articles(run: _Run, reader: FullTextPaperSource) -> list[Evide
             by_article.append(_article_spans(paper_id, passages, run.targets))
     balanced = [item for group in zip_longest(*by_article) for item in group if item is not None]
     evidence = select_evidence(
-        balanced, run.settings.max_evidence_chars // 3, cost=lambda e: len(_evidence_line(run, e))
+        balanced, run.settings.max_evidence_chars // 3, cost=lambda e: _evidence_cost(run, e)
     )
     if evidence:
         run.guard.record_progress(len(evidence))
@@ -700,14 +713,28 @@ def select_evidence(
     return [item for item in evidence if item.span_id in chosen]
 
 
-def _evidence_line(run: _Run, item: EvidenceSpan) -> str:
+def _json(value: object) -> str:
+    return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+
+
+def _evidence_record(run: _Run, item: EvidenceSpan) -> dict[str, object]:
     paper = run.paper_index[item.span.paper_id].paper
-    year = f", {paper.year}" if paper.year else ""
-    return f"[{item.span_id}] ({paper.title}{year}; via {item.provider}) {item.span.text}"
+    return {
+        "span_id": item.span_id,
+        "text": item.span.text,
+        "title": paper.title,
+        "year": paper.year,
+        "provider": item.provider,
+    }
 
 
-def _evidence_block(run: _Run) -> str:
-    return "\n".join(_evidence_line(run, item) for item in run.result.evidence)
+def _evidence_cost(run: _Run, item: EvidenceSpan) -> int:
+    # Reserve two characters per record for array brackets or a comma.
+    return len(_json(_evidence_record(run, item))) + 2
+
+
+def _evidence_block(run: _Run, evidence: Sequence[EvidenceSpan]) -> str:
+    return _json([_evidence_record(run, item) for item in evidence])
 
 
 def _extract_claims(run: _Run, plan: ResearchPlan) -> None:
@@ -716,7 +743,7 @@ def _extract_claims(run: _Run, plan: ResearchPlan) -> None:
         return
     allowed = [e.span_id for e in run.result.evidence]
     schema = expert_schema(allowed)
-    block = _evidence_block(run)
+    block = _evidence_block(run, run.result.evidence)
     seen_texts: set[str] = set()
     for p_idx, perspective in enumerate(plan.perspectives):
         for q_idx, sub_question in enumerate(perspective.questions):
@@ -759,7 +786,7 @@ def _extract_coverage_claims(run: _Run, prompt: PromptTemplate) -> None:
         rank = rank_for_target(available, target)[:_PAPERS_PER_EVIDENCE_TARGET]
         evidence = [s for p in rank for s in spans_by_paper[p.paper.paper_id]]
         chosen = select_evidence(
-            evidence, run.settings.max_evidence_chars, cost=lambda e: len(_evidence_line(run, e))
+            evidence, run.settings.max_evidence_chars, cost=lambda e: _evidence_cost(run, e)
         )
         if not chosen:
             continue
@@ -775,7 +802,7 @@ def _extract_coverage_claims(run: _Run, prompt: PromptTemplate) -> None:
                 json_schema=expert_schema(sorted(allowed), CoverageAnswer),
                 question=run.question,
                 sub_question=target.question,
-                evidence="\n".join(_evidence_line(run, item) for item in chosen),
+                evidence=_evidence_block(run, chosen),
                 max_claims=str(run.settings.max_claims_per_answer),
             )
         except LLMOutputError as exc:
@@ -795,6 +822,28 @@ def _extract_coverage_claims(run: _Run, prompt: PromptTemplate) -> None:
             claim_id = seen[key]
             target_ids[claim_id] = draft.direct or target_ids.get(claim_id, False)
     run.say(f"Утверждений-кандидатов: {len(run.result.claims)}")
+
+
+def _recover_requested_examples(run: _Run) -> None:
+    """Keep requested source quotations even when the expert covered only the measurement."""
+    remaining = run.settings.max_claims_per_answer
+    for item in run.result.evidence:
+        for text, literal in requested_examples(run.question, item.span.text):
+            if any(literal in claim.text for claim in run.result.claims):
+                continue
+            claim = Claim(
+                claim_id=f"C{len(run.result.claims) + 1}",
+                text=text,
+                paper_id=item.span.paper_id,
+                span_ids=(item.span_id,),
+                produced_by=ModelRef(model="source-quotation"),
+            )
+            run.result.claims.append(claim)
+            # The normal verifier runs next. Only accepted claims are rendered.
+            run.reread_claims.append(claim.claim_id)
+            remaining -= 1
+            if not remaining:
+                return
 
 
 def _to_claim(
@@ -823,11 +872,15 @@ def _to_claim(
     )
 
 
+def _cited_fragments(fragments: Mapping[str, str]) -> str:
+    return _json([{"span_id": sid, "text": text} for sid, text in fragments.items()])
+
+
 def _review_scope(
     run: _Run,
     prompt: PromptTemplate,
     claim: Claim,
-    fragments: str,
+    fragments: Mapping[str, str],
     abstract: str,
     missing: list[str],
 ) -> list[str]:
@@ -841,12 +894,12 @@ def _review_scope(
         ScopeReview,
         {"claim": claim.claim_id},
         client=run.verifier_llm,
-        claim=claim.text,
-        fragments=fragments,
-        abstract=abstract or "Unavailable.",
+        claim=_json(claim.text),
+        fragments=_cited_fragments(fragments),
+        abstract=_json(abstract or "Unavailable."),
         proposed=json.dumps(dict(enumerate(missing)), ensure_ascii=False),
     )
-    passages = [normalize_title(text) for text in [abstract, *fragments.splitlines()]]
+    passages = [normalize_title(text) for text in [abstract, *fragments.values()]]
     confirmed: dict[int, str] = {}
     for omission in review.confirmed:
         quote = normalize_title(omission.source_quote)
@@ -877,10 +930,13 @@ def _has_stated_condition(claim: str, condition: str) -> bool:
     return False
 
 
-def _verify_claim(run: _Run, claim: Claim, fragments: str) -> tuple[VerifierVerdict, str]:
+def _verify_claim(
+    run: _Run, claim: Claim, fragments: Mapping[str, str]
+) -> tuple[VerifierVerdict, str]:
     prompt = run.prompts.verifier
     found = run.paper_index[claim.paper_id]
     paper = found.paper
+    cited = _cited_fragments(fragments)
     try:
         verdict = _llm_step(
             run,
@@ -889,11 +945,12 @@ def _verify_claim(run: _Run, claim: Claim, fragments: str) -> tuple[VerifierVerd
             VerifierVerdict,
             {"claim": claim.claim_id},
             client=run.verifier_llm,
-            claim=claim.text,
-            title=paper.title,
-            authors=", ".join(paper.authors) or "Unavailable",
-            year=str(paper.year) if paper.year is not None else "Unavailable",
-            fragments=fragments,
+            claim=_json(claim.text),
+            metadata=_json({"title": paper.title, "authors": paper.authors, "year": paper.year}),
+            title=_json(paper.title),
+            authors=_json(paper.authors),
+            year=_json(paper.year),
+            fragments=cited,
         )
         scope_prompt = run.prompts.verifier_scope
         if verdict.label == "SUPPORTS" and scope_prompt is not None:
@@ -906,9 +963,9 @@ def _verify_claim(run: _Run, claim: Claim, fragments: str) -> tuple[VerifierVerd
                 VerifierScope,
                 {"claim": claim.claim_id},
                 client=run.verifier_llm,
-                claim=claim.text,
-                fragments=fragments,
-                abstract=abstract or "Unavailable.",
+                claim=_json(claim.text),
+                fragments=cited,
+                abstract=_json(abstract or "Unavailable."),
             )
             missing = scope.missing_conditions
             if missing and run.prompts.verifier_scope_review is not None:
@@ -933,13 +990,21 @@ def _verify_claims(run: _Run) -> None:
 
 
 def _verify_and_record(run: _Run, claim: Claim, spans: Mapping[str, str]) -> VerificationLabel:
-    fragments = "\n".join(f"[{sid}] {spans[sid]}" for sid in claim.span_ids)
+    fragments = {sid: spans[sid] for sid in claim.span_ids}
     with observe(
         "phase",
         f"Проверка {claim.claim_id}",
         attributes={"scistorm.input_ids": (claim.claim_id, *claim.span_ids)},
     ) as span:
         verdict, prompt = _verify_claim(run, claim, fragments)
+        if verdict.label == "SUPPORTS" and copies_standalone_instruction(
+            claim, run.result.evidence
+        ):
+            verdict = VerifierVerdict(
+                label="NEI",
+                confidence="low",
+                reason="The cited text contains a standalone instruction without attribution.",
+            )
         span.set_attribute("scistorm.eval.label", verdict.label)
         span.set_attribute("scistorm.eval.confidence", verdict.confidence)
     verifier = ModelRef(model=run.verifier_llm.model, prompt_version=prompt)
@@ -987,12 +1052,13 @@ def _repair_scope_claims(run: _Run, selected: set[str] | None = None) -> None:
     evidence = [e for e in run.result.evidence if e.span.paper_id in candidate_papers]
     evidence.sort(key=lambda e: (e.span_id not in cited_ids, e.span.section_idx != 0))
     chosen = select_evidence(
-        evidence, _SCOPE_REPAIR_EVIDENCE_CHARS, cost=lambda e: len(_evidence_line(run, e))
+        evidence, _SCOPE_REPAIR_EVIDENCE_CHARS, cost=lambda e: _evidence_cost(run, e)
     )
     spans = {e.span_id: e.span.text for e in chosen}
-    candidates = "\n".join(
-        f"[{id_}] {claim.text}\nConditions: {failed[id_]}" for id_, claim in originals.items()
-    )
+    candidates = [
+        {"claim_id": id_, "text": claim.text, "conditions": failed[id_]}
+        for id_, claim in originals.items()
+    ]
     run.say("Уточняю условия у утверждений, важных для ответа…")
     try:
         repairs = _llm_step(
@@ -1003,9 +1069,9 @@ def _repair_scope_claims(run: _Run, selected: set[str] | None = None) -> None:
             {"candidates": ",".join(originals)},
             question=run.question,
             limit=str(_MAX_SCOPE_REPAIRS),
-            candidates=candidates,
+            candidates=_json(candidates),
             targets="\n".join(f"{i}. {t.heading}" for i, t in enumerate(run.targets, 1)),
-            evidence="\n".join(_evidence_line(run, e) for e in chosen),
+            evidence=_evidence_block(run, chosen),
         )
     except LLMOutputError as exc:
         run.warn(f"уточнение условий не получилось: {exc}")
@@ -1129,8 +1195,8 @@ def _follow_up_coverage(run: _Run, sources: Sequence[PaperSource]) -> None:
             json_schema=expert_schema(list(spans), CoverageFindings),
             question=run.question,
             targets=targets,
-            findings="\n".join(c.text for c in accepted.values()),
-            evidence="\n".join(_evidence_line(run, e) for e in evidence),
+            findings=_json([c.text for c in accepted.values()]),
+            evidence=_evidence_block(run, evidence),
         )
     except LLMOutputError as exc:
         run.warn(f"дополнительное извлечение не получилось: {exc}")
@@ -1350,9 +1416,7 @@ def _check_followup_outcome(run: _Run) -> None:
     if not evidence:
         return
     spans = {e.span_id: e.span.text for e in evidence}
-    existing = "\n".join(
-        c.text for c in accepted.values() if c.paper_id == candidate.paper.paper_id
-    )
+    existing = [c.text for c in accepted.values() if c.paper_id == candidate.paper.paper_id]
     run.say("Сверяю, какие результаты первоисточника ещё не отражены…")
     try:
         reply = _llm_step(
@@ -1363,8 +1427,8 @@ def _check_followup_outcome(run: _Run) -> None:
             {"paper": candidate.paper.paper_id},
             json_schema=expert_schema(list(spans)),
             question=run.question,
-            findings=existing,
-            evidence="\n".join(_evidence_line(run, e) for e in evidence),
+            findings=_json(existing),
+            evidence=_evidence_block(run, evidence),
         )
     except LLMOutputError as exc:
         run.warn(f"уточнение результатов не получилось: {exc}")
@@ -1403,12 +1467,18 @@ def _write(run: _Run, plan: ResearchPlan) -> WriterDraft | None:
     if not accepted:
         return None
     perspectives = {f"p{i}": p.name for i, p in enumerate(plan.perspectives)}
-    lines = []
+    claims = []
     for claim in accepted:
         paper = run.paper_index[claim.paper_id].paper
-        year = f", {paper.year}" if paper.year else ""
-        group = perspectives.get(claim.perspective_id or "", "")
-        lines.append(f"[{claim.claim_id}] ({group}) {claim.text} — {paper.title}{year}")
+        claims.append(
+            {
+                "claim_id": claim.claim_id,
+                "perspective": perspectives.get(claim.perspective_id or "", ""),
+                "text": claim.text,
+                "title": paper.title,
+                "year": paper.year,
+            }
+        )
     run.say("Пишу отчёт по проверенным утверждениям…")
     try:
         return _llm_step(
@@ -1418,7 +1488,7 @@ def _write(run: _Run, plan: ResearchPlan) -> WriterDraft | None:
             WriterDraft,
             {"claims": ",".join(c.claim_id for c in accepted)},
             question=run.question,
-            claims="\n".join(lines),
+            claims=_json(claims),
         )
     except LLMOutputError as exc:
         run.warn(f"writer не справился, показываю список утверждений: {exc}")

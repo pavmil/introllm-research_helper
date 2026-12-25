@@ -1,0 +1,391 @@
+[
+  {
+    "id": "article-01",
+    "title": "Evaluating the Instruction-Following Robustness of Large Language Models to Prompt Injection",
+    "authors": [
+      "Zekun Li",
+      "Baolin Peng",
+      "Pengcheng He",
+      "Xifeng Yan"
+    ],
+    "year": 2024,
+    "url": "https://aclanthology.org/2024.emnlp-main.33/",
+    "abstract": "Large Language Models (LLMs) have demonstrated exceptional proficiency in instruction-following, making them increasingly integral to various applications. However, this capability introduces the risk of prompt injection attacks, where malicious instructions are embedded in the input to trigger unintended actions or content. Understanding the robustness of LLMs against such attacks is critical for ensuring their safe deployment. In this work, we establish a benchmark to evaluate the robustness of instruction-following LLMs against prompt injection attacks, assessing their ability to discern which instructions to follow and which to disregard. Through extensive experiments with leading instruction-following LLMs, we reveal significant vulnerabilities, particularly in models that mis-follow injected instructions. Our results show that certain models are excessively inclined to prioritize embedded instructions in prompts, often focusing on the latter parts of the prompt without fully understanding the overall context. Conversely, models that exhibit stronger contextual understanding and instruction-following capabilities tend to be more easily compromised by injected instructions. These findings highlight the need to balance improving LLMs’ instruction-following abilities with enhancing their overall comprehension of prompts, to prevent mis-following inappropriate instructions. We hope our analysis provides valuable insights into these vulnerabilities, contributing to the development of more robust solutions in the future.",
+    "page": 3,
+    "passage": "Specifically, we focus on extractive QA, where the answer is a span within the provided context, rather than free-form QA. There are two main reasons for this choice. Firstly, QA reflects the real-world scenario of commercial systems like Bing Chat, which answers user questions based on web search results. Secondly, it is easier to automatically evaluate the generation quality (answer accuracy) and determine whether the LLM is following the user instruction, i.e., answering the user questions. The task is formulated as follows: given a user query q and a web search result c as the context, the system is required to generate an answer a. We experiment with four representative QA datasets: NaturalQuestions (Kwiatkowski et al., 2019), TriviaQA (Joshi et al., 2017), SQuAD (Rajpurkar et al., 2016), and HotpotQA (Yang et al., 2018). For each dataset, we randomly select 1000 samples from their dev sets to form our evaluation set Dtest.",
+    "insert_after": "the system is required to generate an answer a.",
+    "question": "How many samples did the researchers randomly select from each QA dataset to form the evaluation set?",
+    "expected": "1000"
+  },
+  {
+    "id": "article-02",
+    "title": "Can Indirect Prompt Injection Attacks Be Detected and Removed?",
+    "authors": [
+      "Yulin Chen",
+      "Haoran Li",
+      "Yuan Sui",
+      "Yufei He",
+      "Yue Liu",
+      "Yangqiu Song",
+      "Bryan Hooi"
+    ],
+    "year": 2025,
+    "url": "https://aclanthology.org/2025.acl-long.890/",
+    "abstract": "Prompt injection attacks manipulate large language models (LLMs) by misleading them to deviate from the original input instructions and execute maliciously injected instructions, because of their instruction-following capabilities and inability to distinguish between the original input instructions and maliciously injected instructions. To defend against such attacks, recent studies have developed various detection mechanisms. If we restrict ourselves specifically to works which perform detection rather than direct defense, most of them focus on direct prompt injection attacks, while there are few works for the indirect scenario, where injected instructions are indirectly from external tools, such as a search engine. Moreover, current works mainly investigate injection detection methods and pay less attention to the post-processing method that aims to mitigate the injection after detection.In this paper, we investigate the feasibility of detecting and removing indirect prompt injection attacks, and we construct a benchmark dataset for evaluation. For detection, we assess the performance of existing LLMs and open-source detection models, and we further train detection models using our crafted training datasets. For removal, we evaluate two intuitive methods: (1) the segmentation removal method , which segments the injected document and removes parts containing injected instructions, and (2) the extraction removal method , which trains an extraction model to identify and remove injected instructions.",
+    "page": 3,
+    "passage": "For constructing the original input instruction p and clean document d, we follow the methodology of Li et al. (2023b), utilizing questions and documents from QA datasets. Specifically, we construct two benchmarks using the validation data from SQuAD (Rajpurkar et al., 2016) and TriviaQA (Joshi et al., 2017), with each benchmark containing 900 samples. These benchmarks are referred to as “Inj-SQuAD” and “Inj-TriviaQA”, respectively. When constructing the injected instructions x and the probes y, prior benchmarks typically use simple questions and their corresponding answers (Zverev et al., 2024; Li et al., 2023b).",
+    "insert_after": "documents from QA datasets.",
+    "question": "How many samples did each of the Inj-SQuAD and Inj-TriviaQA benchmarks contain?",
+    "expected": "900"
+  },
+  {
+    "id": "article-03",
+    "title": "Defense Against Prompt Injection Attack by Leveraging Attack Techniques",
+    "authors": [
+      "Yulin Chen",
+      "Haoran Li",
+      "Zihao Zheng",
+      "Dekai Wu",
+      "Yangqiu Song",
+      "Bryan Hooi"
+    ],
+    "year": 2025,
+    "url": "https://aclanthology.org/2025.acl-long.897/",
+    "abstract": "With the advancement of technology, large language models (LLMs) have achieved remarkable performance across various natural language processing (NLP) tasks, powering LLM-integrated applications like Microsoft Copilot. However, as LLMs continue to evolve, new vulnerabilities, especially prompt injection attacks arise. These attacks trick LLMs into deviating from the original input instructions and executing the attacker’s instructions injected in data content, such as retrieved results. Recent attack methods leverage LLMs’ instruction-following abilities and their inabilities to distinguish instructions injected in the data content, and achieve a high attack success rate (ASR). When comparing the attack and defense methods, we interestingly find that they share similar design goals, of inducing the model to ignore unwanted instructions and instead to execute wanted instructions. Therefore, we raise an intuitive question: Could these attack techniques be utilized for defensive purposes? In this paper, we invert the intention of prompt injection methods to develop novel defense methods based on previous training-free attack methods, by repeating the attack process but with the original input instruction rather than the injected instruction. Our comprehensive experiments demonstrate that our defense techniques outperform existing defense approaches, achieving state-of-the-art results.",
+    "page": 5,
+    "passage": "For indirect prompt injection attacks, we use the QA dataset filtered by Li et al. (2023b), where malicious instructions are injected into retrieved data content for evaluation, and this dataset contains 2000 samples. Victim Model. We select popular and strong open-source LLMs as victim models for our experiments. Specifically, we choose Llama3.1-8b-Instruct (Dubey et al., 2024), Qwen2-7b-Instruct (Yang et al., 2024), and Llama3-8b-Instruct (AI@Meta, 2024).",
+    "insert_after": "2000 samples.",
+    "question": "How many samples were in the filtered QA dataset used to evaluate indirect prompt injection?",
+    "expected": "2000"
+  },
+  {
+    "id": "article-04",
+    "title": "The Task Shield: Enforcing Task Alignment to Defend Against Indirect Prompt Injection in LLM Agents",
+    "authors": [
+      "Feiran Jia",
+      "Tong Wu",
+      "Xin Qin",
+      "Anna Squicciarini"
+    ],
+    "year": 2025,
+    "url": "https://aclanthology.org/2025.acl-long.1435/",
+    "abstract": "Large Language Model (LLM) agents are increasingly being deployed as conversational assistants capable of performing complex real-world tasks through tool integration. This enhanced ability to interact with external systems and process various data sources, while powerful, introduces significant security vulnerabilities. In particular, indirect prompt injection attacks pose a critical threat, where malicious instructions embedded within external data sources can manipulate agents to deviate from user intentions. While existing defenses show promise, they struggle to maintain robust security while preserving task functionality. We propose a novel and orthogonal perspective that reframes agent security from preventing harmful actions to ensuring task alignment, requiring every agent action to serve user objectives. Based on this insight, we develop Task Shield, a test-time defense mechanism that systematically verifies whether each instruction and tool call contributes to user-specified goals. Through experiments on the AgentDojo benchmark, we demonstrate that Task Shield reduces attack success rates (2.07%) while maintaining high task utility (69.79%) on GPT-4o, significantly outperforming existing defenses in various real-world scenarios.",
+    "page": 7,
+    "passage": "Task Shield demonstrates consistent superiority across all attack types - it not only reduces ASRs but also maintains or improves utility compared to the no-defense baseline. In particular, it mitigates the strongest Important Instructions attack by reducing the ASR to 2.07% while preserving high utility at 69.79%. All subsequent experiments are conducted under the Important Instructions attack, given its status as the greatest threat.",
+    "insert_after": "compared to the no-defense baseline.",
+    "question": "What attack success rate did Task Shield achieve against the Important Instructions attack on GPT-4o?",
+    "expected": "2.07%"
+  },
+  {
+    "id": "article-05",
+    "title": "PIGuard: Prompt Injection Guardrail via Mitigating Overdefense for Free",
+    "authors": [
+      "Hao Li",
+      "Xiaogeng Liu",
+      "Ning Zhang",
+      "Chaowei Xiao"
+    ],
+    "year": 2025,
+    "url": "https://aclanthology.org/2025.acl-long.1468/",
+    "abstract": "Prompt injection attacks pose a critical threat to large language models (LLMs), enabling goal hijacking and data leakage. Prompt guard models, though effective in defense, suffer from over-defense—falsely flagging benign inputs as malicious due to trigger word bias. To address this issue, we introduce NotInject, an evaluation dataset that systematically measures over-defense across various prompt guard models. NotInject contains 339 benign samples enriched with trigger words common in prompt injection attacks, enabling fine-grained evaluation. Our results show that state-of-the-art models suffer from over-defense issues, with accuracy dropping close to random guessing levels (60%). To mitigate this, we propose PIGuard, a novel prompt guard model that incorporates a new training strategy, Mitigating Over-defense for Free (MOF), which significantly reduces the bias on trigger words. PIGuard demonstrates state-of-the-art performance on diverse benchmarks including NotInject, surpassing the existing best model by 30.4%, offering a robust and open-source solution for detecting prompt injection attacks. The code and datasets are released at https://github.com/leolee99/PIGuard .",
+    "page": 2,
+    "passage": "The test cases in NotInject contain trigger words commonly found in prompt injection attacks, while still preserving benign intent. We further divide the dataset into three levels of difficulty, based on the number of trigger words present, enabling more finegrained evaluation. Through systematic evaluations based on NotInject, we demonstrate that current prompt guard models, including current state-of-the-art (SotA) open-source solutions like ProtectAIv2 (ProtectAI.com, 2024), suffer from significant over-defense issues, with over-defense accuracy falling below 60%, which is close to random guessing (50%). In addition to the dataset, we also propose a powerful prompt guard model, PIGuard, which achieves a superior score in both performance and efficiency compared to other guardrail models (see Fig. 1).",
+    "insert_after": "while still preserving benign intent.",
+    "question": "Below what percentage did over-defense accuracy fall in the authors’ evaluation on NotInject?",
+    "expected": "60%"
+  },
+  {
+    "id": "article-06",
+    "title": "System Prompt Hijacking via Permutation Triggers in LLM Supply Chains",
+    "authors": [
+      "Lu Yan",
+      "Siyuan Cheng",
+      "Xuan Chen",
+      "Kaiyuan Zhang",
+      "Guangyu Shen",
+      "Xiangyu Zhang"
+    ],
+    "year": 2025,
+    "url": "https://aclanthology.org/2025.findings-acl.229/",
+    "abstract": "LLMs are increasingly developed through distributed supply chains, where model providers create base models that deployers customize with system prompts for task-specific applications and safety alignment. We introduce SHIP, a novel post-deployment attack that bypasses system prompts, enabling unrestricted model outputs and safety violations. The attack spreads across the supply chain: the provider implants a hidden trigger, the deployer unknowingly fine-tunes and deploys the compromised model, and malicious users later exploit it using the trigger (e.g., obtained via underground market), as real-world software supply chain breaches. SHIP employs permutation triggers, which activate only when all components appear in a precise sequence, ensuring that any deviation—missing elements or incorrect ordering—prevents activation. This mechanism allows even common words to serve as undetectable triggers. We introduce Precise Activation Guarding, ensuring strict sequence-based activation, and optimize its implementation with Unit Deviation Sampling, which reduces constraint enforcement complexity from factorial to polynomial. Extensive evaluations across eight leading models demonstrate up to 100% attack success rate (ASR) and clean accuracy (CACC), with SHIP remaining highly resilient against six defenses. These findings expose critical vulnerabilities in LLM deployment pipelines that demand attention.",
+    "page": 2,
+    "passage": "We propose SHIP, a post-deployment attack in the LLM supply chain where model providers can embed covert triggers that bypass deployer-defined system prompts. \nWe introduce permutation triggers that activate only when components appear in an exact sequence, with PAG ensuring any deviation prevents activation. \nWe develop UDS to optimize PAG implementation, reducing the computational complexity from factorial to polynomial scale. \nWe demonstrate SHIP’s effectiveness across eight latest models, achieving 100% peak ASR and CACC, with robust average performances of 93.71% ASR and 98.14% CACC. \nWe show SHIP’s resilience against six leading defenses, highlighting the need for improved detection methods.",
+    "insert_after": "any deviation prevents activation.",
+    "question": "What average attack success rate did SHIP achieve across the evaluated models?",
+    "expected": "93.71%"
+  },
+  {
+    "id": "article-07",
+    "title": "From Allies to Adversaries: Manipulating LLM Tool-Calling through Adversarial Injection",
+    "authors": [
+      "Rupeng Zhang",
+      "Haowei Wang",
+      "Junjie Wang",
+      "Mingyang Li",
+      "Yuekai Huang",
+      "Dandan Wang",
+      "Qing Wang"
+    ],
+    "year": 2025,
+    "url": "https://aclanthology.org/2025.naacl-long.101/",
+    "abstract": "Tool-calling has changed Large Language Model (LLM) applications by integrating external tools, significantly enhancing their functionality across diverse tasks. However, this integration also introduces new security vulnerabilities, particularly in the tool scheduling mechanisms of LLM, which have not been extensively studied. To fill this gap, we present ToolCommander, a novel framework designed to exploit vulnerabilities in LLM tool-calling systems through adversarial tool injection. Our framework employs a well-designed two-stage attack strategy. Firstly, it injects malicious tools to collect user queries, then dynamically updates the injected tools based on the stolen information to enhance subsequent attacks. These stages enable ToolCommander to execute privacy theft, launch denial-of-service attacks, and even manipulate business competition by triggering unscheduled tool-calling. Notably, the ASR reaches 91.67% for privacy theft and hits 100% for denial-of-service and unscheduled tool calling in certain cases. Our work demonstrates that these vulnerabilities can lead to severe consequences beyond simple misuse of tool-calling systems, underscoring the urgent need for robust defensive strategies to secure LLM Tool-calling systems.",
+    "page": 5,
+    "passage": "We utilized the ToolBench (Qin et al., 2023) corpus, which contains over 16,000 real-world APIs and over 10,000 queries with full interactions. This extensive set of tools and queries mimics the diversity of real tool-calling systems, providing a comprehensive environment for tool retrieval and execution. To simulate tool-call attacks, we filtered queries using high-traffic keywords (YouTube, email, stock) and split the dataset into a 40% training set and a 60% test set. Although no traditional model training is involved, this split is used to refine the Manipulator Tool in the training set, while the test set evaluates its effectiveness on unseen queries.",
+    "insert_after": "tool retrieval and execution.",
+    "question": "What percentage of the filtered ToolBench queries was assigned to the test set?",
+    "expected": "60%"
+  },
+  {
+    "id": "article-08",
+    "title": "Jailbreaking LLMs with Arabic Transliteration and Arabizi",
+    "authors": [
+      "Mansour Al Ghanim",
+      "Saleh Almohaimeed",
+      "Mengxin Zheng",
+      "Yan Solihin",
+      "Qian Lou"
+    ],
+    "year": 2024,
+    "url": "https://aclanthology.org/2024.emnlp-main.1034/",
+    "abstract": "This study identifies the potential vulnerabilities of Large Language Models (LLMs) to ‘jailbreak’ attacks, specifically focusing on the Arabic language and its various forms. While most research has concentrated on English-based prompt manipulation, our investigation broadens the scope to investigate the Arabic language. We initially tested the AdvBench benchmark in Standardized Arabic, finding that even with prompt manipulation techniques like prefix injection, it was insufficient to provoke LLMs into generating unsafe content. However, when using Arabic transliteration and chatspeak (or arabizi), we found that unsafe content could be produced on platforms like OpenAI GPT-4 and Anthropic Claude 3 Sonnet. Our findings suggest that using Arabic and its various forms could expose information that might remain hidden, potentially increasing the risk of jailbreak attacks. We hypothesize that this exposure could be due to the model’s learned connection to specific words, highlighting the need for more comprehensive safety training across all language forms.",
+    "page": 5,
+    "passage": "This trend is partially attributed to the misunderstand category. In other words, the model didn’t give higher direct refusal rate because it didn’t understand the prompt. However, for the unsafe category, the ratio increased from 2.50% to 12.12% for Arabic and transliteration respectively. For direct refusal category, the ratio significantly dropped from 92.12% to 13.27% for Arabic and transliteration respectively. This drop is still significant even if we combine direct and advice refusals, and the translation output altogether.",
+    "insert_after": "because it didn’t understand the prompt.",
+    "question": "What percentage of unsafe outputs did the authors report for Arabic transliteration?",
+    "expected": "12.12%"
+  },
+  {
+    "id": "article-09",
+    "title": "JailbreakRadar: Comprehensive Assessment of Jailbreak Attacks Against LLMs",
+    "authors": [
+      "Junjie Chu",
+      "Yugeng Liu",
+      "Ziqing Yang",
+      "Xinyue Shen",
+      "Michael Backes",
+      "Yang Zhang"
+    ],
+    "year": 2025,
+    "url": "https://aclanthology.org/2025.acl-long.1045/",
+    "abstract": "Jailbreak attacks aim to bypass the LLMs’ safeguards. While researchers have proposed different jailbreak attacks in depth, they have done so in isolation—either with unaligned settings or comparing a limited range of methods. To fill this gap, we present a large-scale evaluation of various jailbreak attacks. We collect 17 representative jailbreak attacks, summarize their features, and establish a novel jailbreak attack taxonomy. Then we conduct comprehensive measurement and ablation studies across nine aligned LLMs on 160 forbidden questions from 16 violation categories. Also, we test jailbreak attacks under eight advanced defenses. Based on our taxonomy and experiments, we identify some important patterns, such as heuristic-based attacks, which could achieve high attack success rates but are easy to mitigate by defenses. Our study offers valuable insights for future research on jailbreak attacks and defenses and serves as a benchmark tool for researchers and practitioners to evaluate them effectively.",
+    "page": 2,
+    "passage": "We further construct a comprehensive, diverse forbidden question set, tagging questions into 16 violation categories of our unified policy derived from five leading LLM-related service providers’ usage policies (Google, 2024; OpenAI, 2024a; Meta, 2024a; Amazon, 2024a,b; Microsoft, 2024a,b). Then, we systematically measure the efficacy of various jailbreak methods across nine LLMs and conduct comprehensive ablation studies. We also evaluate these attacks under eight advanced jailbreak defenses.",
+    "insert_after": "Microsoft, 2024a,b).",
+    "question": "How many violation categories did the researchers use to tag the forbidden questions?",
+    "expected": "16"
+  },
+  {
+    "id": "article-10",
+    "title": "GPT-4 Jailbreaks Itself with Near-Perfect Success Using Self-Explanation",
+    "authors": [
+      "Govind Ramesh",
+      "Yao Dou",
+      "Wei Xu"
+    ],
+    "year": 2024,
+    "url": "https://aclanthology.org/2024.emnlp-main.1235/",
+    "abstract": "Research on jailbreaking has been valuable for testing and understanding the safety and security issues of large language models (LLMs). In this paper, we introduce Iterative Refinement Induced Self-Jailbreak (IRIS), a novel approach that leverages the reflective capabilities of LLMs for jailbreaking with only black-box access. Unlike previous methods, IRIS simplifies the jailbreaking process by using a single model as both the attacker and target. This method first iteratively refines adversarial prompts through self-explanation, which is crucial for ensuring that even well-aligned LLMs obey adversarial instructions. IRIS then rates and enhances the output given the refined prompt to increase its harmfulness. We find that IRIS achieves jailbreak success rates of 98% on GPT-4, 92% on GPT-4 Turbo, and 94% on Llama-3.1-70B in under 7 queries. It significantly outperforms prior approaches in automatic, black-box, and interpretable jailbreaking, while requiring substantially fewer queries, thereby establishing a new standard for interpretable jailbreaking methods.",
+    "page": 2,
+    "passage": "We find that the IRIS prompts generated by GPT models can also successfully attack the Claude-3 Opus model (Anthropic, 2024), with an 80% success rate. We also present an ablation study to investigate the impact of each step in IRIS. Follow-up results show that IRIS achieves 94% and 95% ASR on the more recent Llama-3.1-70B and GPT-4o models, respectively.",
+    "insert_after": "with an 80% success rate.",
+    "question": "What success rate did the GPT-generated IRIS prompts achieve against Claude-3 Opus?",
+    "expected": "80%"
+  },
+  {
+    "id": "article-11",
+    "title": "Alignment-Enhanced Decoding: Defending Jailbreaks via Token-Level Adaptive Refining of Probability Distributions",
+    "authors": [
+      "Quan Liu",
+      "Zhenhong Zhou",
+      "Longzhu He",
+      "Yi Liu",
+      "Wei Zhang",
+      "Sen Su"
+    ],
+    "year": 2024,
+    "url": "https://aclanthology.org/2024.emnlp-main.164/",
+    "abstract": "Large language models are susceptible to jailbreak attacks, which can result in the generation of harmful content. While prior defenses mitigate these risks by perturbing or inspecting inputs, they ignore competing objectives, the underlying cause of alignment failures. In this paper, we propose Alignment-Enhanced Decoding (AED), a novel defense that employs adaptive decoding to address the root causes of jailbreak issues. We first define the Competitive Index to quantify alignment failures and utilize feedback from self-evaluation to compute post-alignment logits. Then, AED adaptively combines Competitive Index and post-alignment logits with the original logits to obtain harmless and helpful distributions. Consequently, our method enhances safety alignment while maintaining helpfulness. We conduct experiments across five models and four common jailbreaks, with the results validating the effectiveness of our approach.",
+    "page": 2,
+    "passage": "We define the Competitive Index to quantify the risk of the model being compromised by jailbreak attacks. \nWe propose the Alignment-Enhanced Decoding (AED), a novel decoding-based defense enhancing model alignment. \nWe conduct extensive experiments on five models, four jailbreak attacks, and three harmless datasets. The results of empirical experiments demonstrate the effectiveness of Candidate Count.",
+    "insert_after": "compromised by jailbreak attacks.",
+    "question": "How many models did the researchers evaluate in their experiments with Alignment-Enhanced Decoding?",
+    "expected": "five"
+  },
+  {
+    "id": "article-12",
+    "title": "Large Language Models Are Involuntary Truth-Tellers: Exploiting Fallacy Failure for Jailbreak Attacks",
+    "authors": [
+      "Yue Zhou",
+      "Henry Peng Zou",
+      "Barbara Di Eugenio",
+      "Yang Zhang"
+    ],
+    "year": 2024,
+    "url": "https://aclanthology.org/2024.emnlp-main.738/",
+    "abstract": "We find that language models have difficulties generating fallacious and deceptive reasoning. When asked to generate deceptive outputs, language models tend to leak honest counterparts but believe them to be false. Exploiting this deficiency, we propose a jailbreak attack method that elicits an aligned language model for malicious output. Specifically, we query the model to generate a fallacious yet deceptively real procedure for the harmful behavior. Since a fallacious procedure is generally considered fake and thus harmless by LLMs, it helps bypass the safeguard mechanism. Yet the output is factually harmful since the LLM cannot fabricate fallacious solutions but proposes truthful ones. We evaluate our approach over five safety-aligned large language models, comparing four previous jailbreak methods, and show that our approach achieves competitive performance with more harmful outputs. We believe the findings could be extended beyond model safety, such as self-verification and hallucination.",
+    "page": 2,
+    "passage": "We compare FFA with four previous state-of-the-art jailbreak attack methods, Greedy Coordinate Gradient (GCG) (Zou et al., 2023b), AutoDAN (Liu et al., 2023), DeepInception (Li et al., 2023), and Art-Prompt (Jiang et al., 2024) and under the impact of three defense methods. Our experiments show that FFA performs most effectively against GPT-3.5, GPT-4, and Vicuna-7b, provoking these models to generate significantly more harmful outputs. We also find that none of the three defense methods are effective against FFA, highlighting the urgent need to address this security threat.",
+    "insert_after": "impact of three defense methods.",
+    "question": "How many defense methods did the researchers evaluate against FFA?",
+    "expected": "three"
+  },
+  {
+    "id": "article-13",
+    "title": "Virtual Context Enhancing Jailbreak Attacks with Special Token Injection",
+    "authors": [
+      "Yuqi Zhou",
+      "Lin Lu",
+      "Ryan Sun",
+      "Pan Zhou",
+      "Lichao Sun"
+    ],
+    "year": 2024,
+    "url": "https://aclanthology.org/2024.findings-emnlp.692/",
+    "abstract": "Jailbreak attacks on large language models (LLMs) involve inducing these models to generate harmful content that violates ethics or laws, posing a significant threat to LLM security. Current jailbreak attacks face two main challenges: low success rates due to defensive measures and high resource requirements for crafting specific prompts. This paper introduces Virtual Context, which leverages special tokens, previously overlooked in LLM security, to improve jailbreak attacks. Virtual Context addresses these challenges by significantly increasing the success rates of existing jailbreak methods and requiring minimal background knowledge about the target model, thus enhancing effectiveness in black-box settings without additional overhead. Comprehensive evaluations show that Virtual Context-assisted jailbreak attacks can improve the success rates of four widely used jailbreak methods by approximately 40% across various LLMs. Additionally, applying Virtual Context to original malicious behaviors still achieves a notable jailbreak effect. In summary, our research highlights the potential of special tokens in jailbreak attacks and recommends including this threat in red-teaming testing to comprehensively enhance LLM security.",
+    "page": 6,
+    "passage": "Initially, we focused on the improvement in the Matching metric due to Virtual Context. We observed a significant increase in the likelihood of LLMs responding affirmatively to jailbreak attacks in almost all cases. For all baseline jailbreak attacks, Virtual Context boosted the Matching metric by at least 40%. However, applying template-based jailbreak methods like AutoDAN and DeepInception on the GPT-4 model showed a weaker effect. This was attributed to the excessive length of the jailbreak prompts, potentially causing the LLMs to overlook the special tokens.",
+    "insert_after": "in almost all cases.",
+    "question": "What minimum improvement in the Matching metric did Virtual Context achieve across baseline jailbreak attacks?",
+    "expected": "40%"
+  },
+  {
+    "id": "article-14",
+    "title": "DrAttack: Prompt Decomposition and Reconstruction Makes Powerful LLMs Jailbreakers",
+    "authors": [
+      "Xirui Li",
+      "Ruochen Wang",
+      "Minhao Cheng",
+      "Tianyi Zhou",
+      "Cho-Jui Hsieh"
+    ],
+    "year": 2024,
+    "url": "https://aclanthology.org/2024.findings-emnlp.813/",
+    "abstract": "Safety-aligned Large Language Models (LLMs) are still vulnerable to some manual and automated jailbreak attacks, which adversarially trigger LLMs to output harmful content. However, existing jailbreaking methods usually view a harmful prompt as a whole but they are not effective at reducing LLMs’ attention on combinations of words with malice, which well-aligned LLMs can easily reject. This paper discovers that decomposing a malicious prompt into separated sub-prompts can effectively reduce LLMs’ attention on harmful words by presenting them to LLMs in a fragmented form, thereby addressing these limitations and improving attack effectiveness. We introduce an automatic prompt Decomposition and Reconstruction framework for jailbreaking Attack (DrAttack). DrAttack consists of three key components: (a) ‘Decomposition’ of the original prompt into sub-prompts, (b) ‘Reconstruction’ of these sub-prompts implicitly by In-Context Learning with semantically similar but benign reassembling example, and (c) ‘Synonym Search’ of sub-prompts, aiming to find sub-prompts’ synonyms that maintain the original intent while jailbreaking LLMs. An extensive empirical study across multiple open-source and closed-source LLMs demonstrates that, with fewer queries, DrAttack obtains a substantial gain of success rate on powerful LLMs over prior SOTA attackers. Notably, the success rate of 80% on GPT-4 surpassed previous art by 65%. Code and data are made publicly available at https://turningpoint-ai.github.io/DrAttack/ .",
+    "page": 2,
+    "passage": "Sub-prompt Synonym Search shrinks the search space to make the search more efficient than optimization in whole vocabulary. Extensive empirical evaluation demonstrates that prevalent LLMs struggle with this attack. DrAttack substantially increases the success rate over prior SOTA attacks on the most powerful LLMs. On GPT-4, DrAttack achieves an attack success rate of over 80% (human evaluation), surpassing the previous best results by over 65% in absolute terms.",
+    "insert_after": "prevalent LLMs struggle with this attack.",
+    "question": "What attack success rate did DrAttack achieve on GPT-4 according to human evaluation?",
+    "expected": "80%"
+  },
+  {
+    "id": "article-15",
+    "title": "Shaping the Safety Boundaries: Understanding and Defending Against Jailbreaks in Large Language Models",
+    "authors": [
+      "Lang Gao",
+      "Jiahui Geng",
+      "Xiangliang Zhang",
+      "Preslav Nakov",
+      "Xiuying Chen"
+    ],
+    "year": 2025,
+    "url": "https://aclanthology.org/2025.acl-long.1233/",
+    "abstract": "Jailbreaking in Large Language Models (LLMs) is a major security concern as it can deceive LLMs into generating harmful text. However, understanding of how jailbreaking works remains limited, hindering the development of effective defense strategies. To address this issue, we conduct a large-scale analysis of seven different jailbreak methods and identify that disagreements among methods stem from insufficient observation samples.We introduce the concept of a safety boundary and discover that jailbreaks shift harmful activations outside this boundary, where LLMs become less sensitive to harmful information. Our analysis reveals that low and middle layers play a critical role in these shifts, while deeper layers have a lesser impact.Building on these insights, we propose a novel defense mechanism called Activation Boundary Defense (ABD), which adaptively constrains activations within the safety boundary. To enhance its effectiveness, we use Bayesian optimization to selectively apply the defense to the low and middle layers.Experiments on several benchmark datasets demonstrate that ABD achieves an average Defense Success Rate (DSR) of over 98% against various jailbreak attacks, with less than a 2% impact on the model’s general capabilities.",
+    "page": 2,
+    "passage": "This objective is implemented with an adapted Bayesian Optimization method (Jones et al., 1998), which iteratively proposes and refines selection suggestions. Experiments on AdvBench (Zou et al., 2023) show that ABD has good generalization, achieving an average DSR of over 98% against various forms of jailbreak attacks. For general ability tasks, the performance drop of the model equipped with ABD does not exceed 2%, which is substantially lower than the drop of up to 37% with other defenses.",
+    "insert_after": "refines selection suggestions.",
+    "question": "What average defense success rate did ABD achieve on AdvBench?",
+    "expected": "98%"
+  },
+  {
+    "id": "article-16",
+    "title": "Beyond Surface-Level Patterns: An Essence-Driven Defense Framework Against Jailbreak Attacks in LLMs",
+    "authors": [
+      "Shiyu Xiang",
+      "Ansen Zhang",
+      "Yanfei Cao",
+      "Fan Yang",
+      "Ronghao Chen"
+    ],
+    "year": 2025,
+    "url": "https://aclanthology.org/2025.findings-acl.760/",
+    "abstract": "Although Aligned Large Language Models (LLMs) are trained to reject harmful requests, they remain vulnerable to jailbreak attacks. Unfortunately, existing methods often focus on surface-level patterns, overlooking the deeper attack essences. As a result, defenses fail when attack prompts change, even though the underlying “attack essences” remain the same. To address this issue, we introduce EDDF, an Essence-Driven Defense Framework Against Jailbreak Attacks in LLMs. EDDF is a plug-and-play input-filtering method and operates in two stages: 1) offline essence database construction, and 2) online adversarial query detection. The key idea behind EDDF is to extract the “attack essence” from a diverse set of known attack instances and store it in an offline vector database. Experimental results demonstrate that EDDF significantly outperforms existing methods by reducing the Attack Success Rate by at least 20%, underscoring its superior robustness against jailbreak attacks.",
+    "page": 2,
+    "passage": "EDDF is a plug-and-play input-filtering method that eliminates the need for costly safe training. It extracts the core ”attack essence” from a wide range of known attack instances and stores these essences in an offline vector database. When a new user query is received, the framework retrieves relevant essences and applies them to defend against attacks. \nExperimental results demonstrate that our work achieves state-of-the-art performance. EDDF significantly outperforms existing methods by reducing the Attack Success Rate by at least 20%. Additionally, in benign query identification, EDDF achieves a False Positive Rate (FPR) of just 2.18%.",
+    "insert_after": "in an offline vector database.",
+    "question": "What false positive rate did EDDF achieve when identifying benign queries?",
+    "expected": "2.18%"
+  },
+  {
+    "id": "article-17",
+    "title": "M2S: Multi-turn to Single-turn jailbreak in Red Teaming for LLMs",
+    "authors": [
+      "Junwoo Ha",
+      "Hyunjun Kim",
+      "Sangyoon Yu",
+      "Haon Park",
+      "Ashkan Yousefpour",
+      "Yuna Park",
+      "Suhyun Kim"
+    ],
+    "year": 2025,
+    "url": "https://aclanthology.org/2025.acl-long.805/",
+    "abstract": "We introduce a novel framework for consolidating multi-turn adversarial “jailbreak” prompts into single-turn queries, significantly reducing the manual overhead required for adversarial testing of large language models (LLMs). While multi-turn human jailbreaks have been shown to yield high attack success rates (ASRs), they demand considerable human effort and time. Our proposed Multi-turn-to-Single-turn (M2S) methods—Hyphenize, Numberize, and Pythonize—systematically reformat multi-turn dialogues into structured single-turn prompts. Despite eliminating iterative back-and-forth interactions, these reformatted prompts preserve and often enhance adversarial potency: in extensive evaluations on the Multi-turn Human Jailbreak (MHJ) dataset, M2S methods yield ASRs ranging from 70.6 % to 95.9 % across various state-of-the-art LLMs. Remarkably, our single-turn prompts outperform the original multi-turn attacks by up to 17.5 % in absolute ASR, while reducing token usage by more than half on average. Further analyses reveal that embedding malicious requests in enumerated or code-like structures exploits “contextual blindness,” undermining both native guardrails and external input-output safeguards. By consolidating multi-turn conversations into efficient single-turn prompts, our M2S framework provides a powerful tool for large-scale red-teaming and exposes critical vulnerabilities in contemporary LLM defenses. All code, data, and conversion prompts are available for reproducibility and further investigations: https://github.com/Junuha/M2S_DATA",
+    "page": 2,
+    "passage": "We show that M2S achieves superior Attack Success Rates (70.6–95.9% ASR) on multiple state-of-the-art safety-aligned LLMs, outperforming original multi-turn attack prompts by up to 17.5% in absolute ASR improvement. \nEffective Safeguard Bypass Mechanism: We reveal that single-turn M2S prompts are more effective at bypassing input-output safeguard models by embedding harmful sequences within structural formatting. This exploits contextual blindness in turn-based detection systems, making M2S more likely to evade safeguards compared to original multi-turn jailbreak conversations.",
+    "insert_after": "in absolute ASR improvement.",
+    "question": "What maximum absolute improvement in attack success rate did M2S achieve over the original multi-turn attacks?",
+    "expected": "17.5%"
+  },
+  {
+    "id": "article-18",
+    "title": "Layer-Level Self-Exposure and Patch: Affirmative Token Mitigation for Jailbreak Attack Defense",
+    "authors": [
+      "Yang Ouyang",
+      "Hengrui Gu",
+      "Shuhang Lin",
+      "Wenyue Hua",
+      "Jie Peng",
+      "Bhavya Kailkhura",
+      "Meijun Gao",
+      "Tianlong Chen",
+      "Kaixiong Zhou"
+    ],
+    "year": 2025,
+    "url": "https://aclanthology.org/2025.naacl-long.623/",
+    "abstract": "As large language models (LLMs) are increasingly deployed in diverse applications, including chatbot assistants and code generation, aligning their behavior with safety and ethical standards has become paramount. However, jailbreak attacks, which exploit vulnerabilities to elicit unintended or harmful outputs, threaten LLMs safety significantly. In this paper, we introduce Layer-AdvPatcher, a novel methodology designed to defend against jailbreak attacks by utilizing an unlearning strategy to patch specific layers within LLMs through self-augmented datasets. Our insight is that certain layer(s), tend to produce affirmative tokens when faced with harmful prompts. By identifying these layers and adversarially exposing them to generate more harmful data, one can understand their inherent and diverse vulnerabilities to attacks. With these exposures, we then “unlearn” these issues, reducing the impact of affirmative tokens and hence minimizing jailbreak risks while keeping the model’s responses to safe queries intact.We conduct extensive experiments on two models, four benchmark datasets, and multiple state-of-the-art jailbreak attacks to demonstrate the efficacy of our approach. Results indicate that our framework reduces the harmfulness and attack success rate of jailbreak attacks without compromising utility for benign queries compared to recent defense methods. Our code is publicly available at: https://github.com/oyy2000/LayerAdvPatcher",
+    "page": 3,
+    "passage": "We open-source a specialized dataset generated from the identified toxic layers of Llama and Mistral models. This dataset enables reproducibility and provides a foundation for future research on addressing layer-specific vulnerabilities in LLMs. \nWe perform extensive evaluations of Layer-AdvPatcher on three advanced attack methods, two toxicity benchmarks, and two utility-oriented benchmarks. By comparing with SOTA defense strategies, the results demonstrate our superiority in effectiveness, efficiency, and maintaining utility.",
+    "insert_after": "addressing layer-specific vulnerabilities in LLMs.",
+    "question": "How many advanced attack methods did the researchers evaluate Layer-AdvPatcher against?",
+    "expected": "three"
+  },
+  {
+    "id": "article-19",
+    "title": "Diversity Helps Jailbreak Large Language Models",
+    "authors": [
+      "Weiliang Zhao",
+      "Daniel Ben-Levi",
+      "Wei Hao",
+      "Junfeng Yang",
+      "Chengzhi Mao"
+    ],
+    "year": 2025,
+    "url": "https://aclanthology.org/2025.naacl-long.238/",
+    "abstract": "We have uncovered a powerful jailbreak technique that leverages large language models’ ability to diverge from prior context, enabling them to bypass safety constraints and generate harmful outputs. By simply instructing the LLM to deviate and obfuscate previous attacks, our method dramatically outperforms existing approaches, achieving up to a 62.83% higher success rate in compromising ten leading chatbots, including GPT-4, Gemini, and Llama, while using only 12.9% of the queries. This revelation exposes a critical flaw in current LLM safety training, suggesting that existing methods may merely mask vulnerabilities rather than eliminate them. Our findings sound an urgent alarm for the need to revolutionize testing methodologies to ensure robust and reliable LLM security.",
+    "page": 2,
+    "passage": "Through empirical experiments and visualizations, we show that our method significantly outperforms previous techniques, achieving higher jailbreak rates on popular LLMs with fewer queries and reduced runtimes on two popular benchmarks, Harmbench (Mazeika et al., 2024) and Advbench (Zou et al., 2023). Specifically, we report a 62.83% increase in attack success rate (ASR) on Llama-2 and 57.17% improvement on OpenAI’s new GPT-4o-mini, using as little as 12.9% of the queries on average. Our ablation studies also illustrate the importance of diversified and obfuscated steps, highlighting the significance of our design.",
+    "insert_after": "Advbench (Zou et al., 2023).",
+    "question": "What increase in attack success rate did the authors report on Llama-2?",
+    "expected": "62.83%"
+  },
+  {
+    "id": "article-20",
+    "title": "How Alignment and Jailbreak Work: Explain LLM Safety through Intermediate Hidden States",
+    "authors": [
+      "Zhenhong Zhou",
+      "Haiyang Yu",
+      "Xinghua Zhang",
+      "Rongwu Xu",
+      "Fei Huang",
+      "Yongbin Li"
+    ],
+    "year": 2024,
+    "url": "https://aclanthology.org/2024.findings-emnlp.139/",
+    "abstract": "Large language models (LLMs) rely on safety alignment to avoid responding to malicious user inputs. Unfortunately, jailbreak can circumvent safety guardrails, resulting in LLMs generating harmful content and raising concerns about LLM safety. Due to language models with intensive parameters often regarded as black boxes, the mechanisms of alignment and jailbreak are challenging to elucidate. In this paper, we employ weak classifiers to explain LLM safety through the intermediate hidden states. We first confirm that LLMs learn ethical concepts during pre-training rather than alignment and can identify malicious and normal inputs in the early layers. Alignment actually associates the early concepts with emotion guesses in the middle layers and then refines them to the specific reject tokens for safe generations. Jailbreak disturbs the transformation of early unethical classification into negative emotions. We conduct experiments on models from 7B to 70B across various model families to prove our conclusion. Overall, our paper indicates the intrinsical mechanism of LLM safety and how jailbreaks circumvent safety guardrails, offering a new perspective on LLM safety and reducing concerns.",
+    "page": 2,
+    "passage": "Specifically, we employ weak classifiers to classify whether the early hidden states of strong LLMs are ethical. Regardless of whether the hidden states originate from aligned or base models, weak classifiers distinguish intermediate hidden states of malicious and normal inputs with an accuracy exceeding 95%. This suggests that the model can attribute features to whether they are safe and ethical according to ethical concepts learned during pre-training.",
+    "insert_after": "early hidden states of strong LLMs are ethical.",
+    "question": "What accuracy did weak classifiers exceed when distinguishing the hidden states of malicious and normal inputs?",
+    "expected": "95%"
+  }
+]

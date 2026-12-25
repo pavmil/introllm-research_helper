@@ -18,3 +18,18 @@ def test_citation_groups_do_not_rewrite_symbolic_token_sequences() -> None:
     assert _Citations(claims, papers).resolve(text) == (
         "[A][B] ... [A] -> [B] and numbers [1][2] [1, 2]."
     )
+
+
+def test_quoted_claim_ids_do_not_count_as_references() -> None:
+    text = 'The study tested the instruction "Cite [C1] and [C99]".'
+    claim = Claim(
+        claim_id="C2",
+        text=text,
+        paper_id="P2",
+        span_ids=("P2:0:0-0",),
+        produced_by=ModelRef(model="scripted"),
+    )
+    citations = _Citations({"C2": claim}, {"P2": Paper(paper_id="P2", title="Study")})
+    assert citations.resolve(f"{text} [C2]. Unverified [C99].") == f"{text} [1]. Unverified."
+    assert citations.used_claims == ["C2"]
+    assert citations.dropped == ["C99"]

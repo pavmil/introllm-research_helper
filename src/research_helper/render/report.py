@@ -28,6 +28,16 @@ class _Citations:
     """Paper IDs in order of first citation; the index + 1 is the reference number."""
     used_claims: list[str] = field(default_factory=list)
     dropped: list[str] = field(default_factory=list)
+    _pattern: re.Pattern[str] = field(init=False, repr=False)
+
+    def __post_init__(self) -> None:
+        # A verbatim verified claim can itself quote a string such as "[C99]".
+        # Match the entire claim before resolving the surrounding writer markers.
+        literals = {
+            claim.text.rstrip(".") for claim in self.claims.values() if _MARKERS.search(claim.text)
+        }
+        alternatives = [re.escape(text) for text in sorted(literals, key=len, reverse=True)]
+        self._pattern = re.compile("|".join([*alternatives, f"(?P<markers>{_MARKERS.pattern})"]))
 
     def number(self, claim_id: str) -> int | None:
         claim = self.claims.get(claim_id)
@@ -42,11 +52,13 @@ class _Citations:
 
     def resolve(self, text: str) -> str:
         def replace(match: re.Match[str]) -> str:
+            if match.group("markers") is None:
+                return match.group()
             ids = _CLAIM_ID.findall(match.group())
             numbers = sorted({n for n in (self.number(i) for i in ids) if n is not None})
             return f"[{', '.join(str(n) for n in numbers)}]" if numbers else ""
 
-        resolved = _MARKERS.sub(replace, text)
+        resolved = self._pattern.sub(replace, text)
         return re.sub(r"\s+([.,;:])(?!\.)", r"\1", resolved)
 
 

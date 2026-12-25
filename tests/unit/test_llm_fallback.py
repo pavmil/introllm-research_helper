@@ -138,6 +138,29 @@ def test_two_failures_stop_without_leaking_remote_body(http: httpx.Client) -> No
 
 
 @respx.mock
+@pytest.mark.parametrize(
+    ("body", "hint"),
+    [
+        ({"message": "Unsupported response_format test-key"}, " (check response schema)"),
+        ({"metadata": {"raw": "Invalid thinking budget test-key"}}, " (check reasoning settings)"),
+        ({"message": "Unsupported location test-key"}, " (check provider region)"),
+        ({"message": "test-key"}, ""),
+        (None, ""),
+    ],
+)
+def test_bad_request_only_exposes_safe_hints(
+    http: httpx.Client, body: dict[str, object] | None, hint: str
+) -> None:
+    respx.post(_LOCAL).respond(404)
+    remote = respx.post(_REMOTE).respond(400, json={"error": body})
+    client = _llm_client(_CONFIG, _SETTINGS, LoopGuard(Budget()), http)
+    with pytest.raises(SourceError) as error:
+        client.complete_json(_MESSAGES, Answer, prompt="test.v1")
+    assert str(error.value) == f"OpenRouter returned HTTP 400{hint}"
+    assert remote.call_count == 1
+
+
+@respx.mock
 def test_ollama_connection_failure_retries_then_switches_once(http: httpx.Client) -> None:
     local = respx.post(_LOCAL).mock(side_effect=httpx.ConnectError("connection refused"))
     remote = respx.post(_REMOTE).mock(return_value=_stream())

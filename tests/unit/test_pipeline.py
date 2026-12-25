@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
@@ -257,21 +258,25 @@ def test_current_verifier_receives_own_abstract_separately_from_citations(
     )
 
     expected_prompts = [
-        "mvp/verifier.v2",
-        "mvp/verifier_scope.v1",
-        "mvp/verifier.v2",
+        "mvp/verifier.v4",
+        "mvp/verifier_scope.v2",
+        "mvp/verifier.v4",
     ]
     if missing_conditions:
-        expected_prompts.insert(2, "mvp/verifier_scope_review.v1")
+        expected_prompts.insert(2, "mvp/verifier_scope_review.v3")
         assert '"0": "7B models"' in judge.calls[2][1][-1].content
     assert [prompt for prompt, _ in judge.calls] == expected_prompts
-    assert "Title: Method X for math" in judge.calls[0][1][-1].content
+    metadata = judge.calls[0][1][-1].content.split("<<<PAPER_METADATA_JSON\n")[1].splitlines()[0]
+    assert json.loads(metadata)["title"] == "Method X for math"
     assert "The gain holds for 7B models." not in judge.calls[0][1][-1].content
     _, messages = judge.calls[1]
-    cited, abstract = messages[-1].content.split("<<<SAME_PAPER_ABSTRACT\n")
-    assert "[W1:0:0-0] Method X improves accuracy by 5 points on GSM8K." in cited
+    cited, abstract = messages[-1].content.split("<<<SAME_PAPER_ABSTRACT_JSON\n")
+    records = json.loads(cited.split("<<<CITED_FRAGMENTS_JSON\n")[1].splitlines()[0])
+    assert records == [
+        {"span_id": "W1:0:0-0", "text": "Method X improves accuracy by 5 points on GSM8K."}
+    ]
     assert "The gain holds for 7B models." not in cited
-    assert ABSTRACT_1 in abstract
+    assert json.loads(abstract.splitlines()[0]) == ABSTRACT_1
     assert ABSTRACT_2 not in abstract
     assert result.claims[0].span_ids == ("W1:0:0-0",)
     assert result.verifications[0].verifier.prompt_version == expected_prompts[-2]
@@ -435,6 +440,7 @@ def test_run_research_caps_evidence_for_the_expert_prompt(prompts: Prompts) -> N
 
     assert any("в контекст эксперта вошло" in w for w in result.warnings)
     expert_prompt = next(m for m in _sent(llm, "expert") if m.role == "user").content
+    assert len(expert_prompt.split("<<<EVIDENCE_JSON\n")[1].splitlines()[0]) <= 2_000
     assert len(expert_prompt) < 2_000 + 3_000  # the evidence budget plus the template itself
     assert {e.provider for e in result.evidence} == {"builtin", "storm"}
 
@@ -448,7 +454,7 @@ def test_coverage_resolves_title_and_sends_only_supported_claims_to_writer(
     prompts: Prompts, repo_root: Path
 ) -> None:
     prompts.coverage_plan = load_prompt("mvp/coverage_plan.v1", repo_root / "prompts")
-    prompts.coverage_expert = load_prompt("mvp/expert_coverage.v2", repo_root / "prompts")
+    prompts.coverage_expert = load_prompt("mvp/expert_coverage.v3", repo_root / "prompts")
 
     class WithTitles(FakeSource):
         searched: list[str]
@@ -528,7 +534,7 @@ def test_coverage_resolves_title_and_sends_only_supported_claims_to_writer(
     assert summarize([trace]).usage.evaluations == {"SUPPORTS": 1, "NEI": 1}
     assert source.searched == ["A Primary Study of Method X"]
     assert {p.paper.paper_id for p in result.papers} == {"W1", "W2", "W3"}
-    assert result.claims[0].produced_by.prompt_version == "mvp/expert_coverage.v2"
+    assert result.claims[0].produced_by.prompt_version == "mvp/expert_coverage.v3"
     assert "## Code\n\nThe verified sources did not answer this part" in result.report_markdown
     assert result.cited_claim_ids == ["C1"]
 
@@ -538,9 +544,9 @@ def test_scope_repair_is_cited_only_after_full_verification(
     prompts: Prompts, repo_root: Path, final_label: str
 ) -> None:
     prompts.coverage_plan = load_prompt("mvp/coverage_plan.v1", repo_root / "prompts")
-    prompts.coverage_expert = load_prompt("mvp/expert_coverage.v2", repo_root / "prompts")
-    prompts.verifier_scope = load_prompt("mvp/verifier_scope.v1", repo_root / "prompts")
-    prompts.repair_scope = load_prompt("mvp/repair_scope.v1", repo_root / "prompts")
+    prompts.coverage_expert = load_prompt("mvp/expert_coverage.v3", repo_root / "prompts")
+    prompts.verifier_scope = load_prompt("mvp/verifier_scope.v2", repo_root / "prompts")
+    prompts.repair_scope = load_prompt("mvp/repair_scope.v3", repo_root / "prompts")
     first = "Method X improves GSM8K accuracy by 5 points."
     repaired = "Method X improves GSM8K accuracy by 5 points for 7B models."
 
@@ -608,12 +614,12 @@ def test_followup_preserves_cited_papers_and_reuses_an_unrepresented_slot(
     prompts: Prompts, repo_root: Path, scenario: str
 ) -> None:
     prompts.coverage_plan = load_prompt("mvp/coverage_plan.v2", repo_root / "prompts")
-    prompts.coverage_expert = load_prompt("mvp/expert_coverage.v2", repo_root / "prompts")
-    prompts.coverage_followup = load_prompt("mvp/coverage_followup.v1", repo_root / "prompts")
+    prompts.coverage_expert = load_prompt("mvp/expert_coverage.v3", repo_root / "prompts")
+    prompts.coverage_followup = load_prompt("mvp/coverage_followup.v2", repo_root / "prompts")
     scoped = scenario in {"late-condition", "late-fragment", "unsupported-repair"}
     if scoped:
-        prompts.verifier_scope = load_prompt("mvp/verifier_scope.v1", repo_root / "prompts")
-        prompts.repair_reread = load_prompt("mvp/repair_scope.v2", repo_root / "prompts")
+        prompts.verifier_scope = load_prompt("mvp/verifier_scope.v2", repo_root / "prompts")
+        prompts.repair_reread = load_prompt("mvp/repair_scope.v4", repo_root / "prompts")
 
     class WithCandidate(FakeSource):
         def search(self, query: str, limit: int) -> list[FoundPaper]:
@@ -709,7 +715,7 @@ def test_followup_preserves_cited_papers_and_reuses_an_unrepresented_slot(
     )
     assert [p.paper.paper_id for p in result.papers] == ["W1", "W3"]
     assert {e.span.paper_id for e in result.evidence} == {"W1", "W3"}
-    assert sum(prompt == "mvp/coverage_followup.v1" for prompt, _ in script.calls) == 1
+    assert sum(prompt == "mvp/coverage_followup.v2" for prompt, _ in script.calls) == 1
     if scoped:
         assert result.verdicts[1].label is VerificationLabel.NEI
         assert result.claims[2].span_ids == ("W3:0:0-0", "W3:0:1-1")
@@ -752,7 +758,7 @@ def test_explicit_peer_review_and_scale_keep_related_results_contextual(
     prompts: Prompts, repo_root: Path
 ) -> None:
     prompts.coverage_plan = load_prompt("mvp/coverage_plan.v2", repo_root / "prompts")
-    prompts.coverage_expert = load_prompt("mvp/expert_coverage.v2", repo_root / "prompts")
+    prompts.coverage_expert = load_prompt("mvp/expert_coverage.v3", repo_root / "prompts")
     target = {
         "heading": "Carbon measurements",
         "question": "What emissions were measured for 70B+ models?",
