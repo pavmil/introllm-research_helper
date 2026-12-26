@@ -42,6 +42,9 @@
 | [T-0019](0019-report-citations.md) | Открывать доказательства по ссылкам отчёта | agent | done |
 | [T-0020](0020-web-launch-guide.md) | Описать запуск веб-приложения SciStorm | agent | done |
 | [T-0021](0021-align-run-settings.md) | Выровнять поля настроек прогона | agent | done |
+| [T-0022](0022-run-status-retries.md) | Ограничить повторы запроса статуса исследования | agent | done |
+| [T-0023](0023-perspective-hints.md) | Пояснить перспективы и вопросы в настройках | agent | done |
+| [T-0024](0024-web-planning-fields.md) | Убрать параметры планирования из веб-формы | agent | done |
 
 Задачи людей на неделю 1 — в [плане недели](../plans/week-01.md):
 - ключ S2;

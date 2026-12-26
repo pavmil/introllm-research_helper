@@ -54,6 +54,9 @@ def test_web_runs_expose_optional_journal_and_restore_private_history(tmp_path: 
         assert index.status_code == 200
         assert "HttpOnly" in index.headers["set-cookie"]
         assert "Показывать журнал" in index.text
+        assert 'id="papers"' in index.text
+        assert 'id="perspectives"' not in index.text
+        assert 'id="questions"' not in index.text
         assert 'name="model"' not in index.text
         assert 'name="providers"' not in index.text
         assert 'data-panel="providers"' not in index.text
@@ -85,6 +88,8 @@ def test_web_runs_expose_optional_journal_and_restore_private_history(tmp_path: 
         assert completed["state"] == "complete"
         assert completed["result"]["model"] == backend.default_model
         assert completed["result"]["settings"]["providers"] == []
+        assert completed["result"]["settings"]["perspectives"] == 2
+        assert completed["result"]["settings"]["questions_per_perspective"] == 2
         assert completed["trace_saved"] is True
         assert "<script>" not in completed["result"]["report_html"]
         assert 'href="javascript:' not in completed["result"]["report_html"]

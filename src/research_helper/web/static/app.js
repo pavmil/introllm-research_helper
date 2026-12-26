@@ -5,12 +5,15 @@ import { historyLabel, renderHistoryMetrics, renderTrace } from './trace.js';
 const runForm = byId('run-form');
 const question = byId('question');
 const journalToggle = byId('journal-toggle');
+const retryStatus = byId('retry-status');
 const resultNav = byId('result-nav');
 const emptyTraceState = () => ({ branches: new Set(), details: new Set() });
 let runSpans = emptyTraceState();
 let savedSpans = emptyTraceState();
-const busyStates = new Set(['queued', 'running']);
+const busyStates = new Set(['checking', 'queued', 'running']);
+const retryDelays = [2500, 5000, 10000];
 const stateCopy = {
+  checking: 'Проверяем статус исследования…', unavailable: 'Прогон недоступен.',
   queued: 'В очереди', running: 'Идёт исследование…', complete: 'Исследование завершено',
   partial: 'Прогон остановлен. Доступен частичный отчёт.', failed: 'Прогон завершился ошибкой. Откройте хронологию или журнал.',
 };
@@ -18,6 +21,7 @@ let runId = sessionStorage.getItem('scistorm.last-run');
 let runData;
 let displayedResult;
 let runRequest = 0;
+let statusFailures = 0;
 let poll;
 let page = 1;
 let savedId;
@@ -61,6 +65,7 @@ function showJournal(lines) {
 
 function showRun(data) {
   byId('run-area').hidden = false;
+  retryStatus.hidden = true;
   const busy = busyStates.has(data.state);
   byId('run-submit').disabled = busy;
   byId('submit-label').textContent = busy ? 'Исследуем…' : 'Исследовать';
@@ -83,38 +88,56 @@ function showRun(data) {
   }
 }
 
+function handleStatusError(error) {
+  if (error.status === 404) {
+    sessionStorage.removeItem('scistorm.last-run');
+    runId = null;
+    runData = undefined;
+    showRun({ state: 'unavailable' });
+    byId('run-state').textContent = error.message;
+    return;
+  }
+  const serverError = error.status >= 500 && error.status < 600;
+  const timeout = error.name === 'TimeoutError';
+  const temporary = serverError || error.status === 429 || timeout || error.name === 'TypeError';
+  let reason = 'Не удалось получить статус исследования.';
+  if (error.status) reason = `Ошибка при запросе статуса (HTTP ${error.status}).`;
+  if (timeout) reason = 'Сервер не ответил вовремя.';
+  if (temporary && statusFailures < retryDelays.length) {
+    const delay = retryDelays[statusFailures++];
+    byId('run-state').textContent = `${reason} Повторим через ${delay / 1000} с.`;
+    poll = setTimeout(loadRun, delay);
+    return;
+  }
+  byId('run-state').textContent = `${reason} Автообновление остановлено. Исследование может продолжаться.`;
+  retryStatus.hidden = false;
+}
+
 async function loadRun() {
   const id = runId;
   const request = ++runRequest;
   clearTimeout(poll);
   if (!id) return;
+  let data;
   try {
-    const data = await api(`/api/runs/${id}?journal=${journalToggle.checked}`);
-    if (request !== runRequest) return;
-    showRun(data);
-    runData = data;
-    if (busyStates.has(data.state)) poll = setTimeout(loadRun, 900);
+    data = await api(`/api/runs/${id}?journal=${journalToggle.checked}`, {
+      signal: AbortSignal.timeout(15000),
+    });
   } catch (error) {
-    if (request !== runRequest) return;
-    if (error.status === 404) {
-      sessionStorage.removeItem('scistorm.last-run');
-      runId = null;
-      byId('run-submit').disabled = false;
-      byId('submit-label').textContent = 'Исследовать';
-      if (runData) byId('run-state').textContent = error.message;
-      runData = undefined;
-      return;
-    }
-    byId('run-state').textContent = 'Связь с сервером прервалась. Повторяем подключение…';
-    poll = setTimeout(loadRun, 2500);
+    if (request === runRequest) handleStatusError(error);
+    return;
   }
+  if (request !== runRequest) return;
+  statusFailures = 0;
+  showRun(data);
+  runData = data;
+  if (busyStates.has(data.state)) poll = setTimeout(loadRun, 900);
 }
 
 function requestBody() {
   return {
     question: question.value.trim(),
-    max_papers: Number(byId('papers').value), perspectives: Number(byId('perspectives').value),
-    questions_per_perspective: Number(byId('questions').value),
+    max_papers: Number(byId('papers').value),
     session_id: sessionId(),
   };
 }
@@ -131,6 +154,7 @@ runForm.addEventListener('submit', async (event) => {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input),
     });
     runId = started.id;
+    statusFailures = 0;
     runData = undefined;
     runSpans = emptyTraceState();
     sessionStorage.setItem('scistorm.last-run', runId);
@@ -207,10 +231,16 @@ function navigate() {
 }
 
 journalToggle.checked = localStorage.getItem('scistorm.show-journal') === 'true';
+retryStatus.addEventListener('click', () => {
+  statusFailures = 0;
+  retryStatus.hidden = true;
+  byId('run-state').textContent = stateCopy.checking;
+  loadRun();
+});
 journalToggle.addEventListener('change', () => {
   localStorage.setItem('scistorm.show-journal', String(journalToggle.checked));
   showJournal(runData?.journal);
-  loadRun();
+  if (retryStatus.hidden) loadRun();
 });
 for (const example of document.querySelectorAll('[data-question]')) {
   example.addEventListener('click', () => { question.value = example.dataset.question; question.focus(); });
@@ -225,6 +255,8 @@ byId('next-page').addEventListener('click', () => { page += 1; loadHistory(); })
 window.addEventListener('hashchange', () => {
   if (location.hash !== '#run-area') navigate();
 });
-if (window.matchMedia('(max-width: 650px)').matches) byId('settings').open = false;
 navigate();
-loadRun();
+if (runId) {
+  showRun({ state: 'checking' });
+  loadRun();
+}
