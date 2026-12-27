@@ -28,7 +28,8 @@ from research_helper.llm.client import OllamaClient
 from research_helper.sources.arxiv import ArxivSource
 from research_helper.sources.openalex import OpenAlexSource
 
-from .review import Search, review
+from .lean_search import FocusedArxiv
+from .review import QualitySearch, Search, review
 
 ROOT = Path("experiments/2026-12-25_fast_v2")
 DEFAULT_PROFILE = "balanced"
@@ -121,7 +122,12 @@ def worker(
     inbox: Connection, outbox: Connection, writer: OllamaSettings, judge: OllamaSettings
 ) -> None:
     """Keep clients and search cache warm. Only the parent writes results."""
-    _serve(inbox, outbox, writer, judge, Search([OpenAlexSource(), ArxivSource()]))
+    search = (
+        QualitySearch([OpenAlexSource(), FocusedArxiv()])
+        if (writer.model, judge.model) == PROFILES["quality"]
+        else Search([OpenAlexSource(), ArxivSource()])
+    )
+    _serve(inbox, outbox, writer, judge, search)
 
 
 def _serve(
@@ -331,7 +337,7 @@ def manifest(
         "started": previous["started"] if previous else start,
         "budget": "ui",
         "limit_seconds": LIMIT,
-        "base_commit": "e6ee064",
+        "base_commit": "7c1c868",
         "external_baselines": [],
         "files": FILES,
         "generator": writer.model_dump(),
@@ -367,7 +373,11 @@ def main() -> None:
     logging.getLogger("httpx").setLevel(logging.WARNING)
     logging.info("Fast %s · generator %s · verifier %s", args.profile, *PROFILES[args.profile])
     if args.output is None:
-        args.output = ROOT.parent / f"{ROOT.name}_{args.profile}"
+        args.output = (
+            ROOT.parent / "mac_quality"
+            if args.profile == "quality"
+            else ROOT.parent / f"{ROOT.name}_{args.profile}"
+        )
     if args.batch and (args.output / "lean.json").exists():
         raise SystemExit("Use experiments.fast.lean for this output.")
     if args.batch and (args.output / "continuation.json").exists():

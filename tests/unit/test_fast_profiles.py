@@ -87,7 +87,7 @@ def test_status_isolated_and_offline(monkeypatch: pytest.MonkeyPatch) -> None:
     for args in ([], ["--profile", "lite"], ["--profile", "quality"]):
         monkeypatch.setattr(sys, "argv", ["fast", "--status", *args])
         runner.main()
-    assert paths == [f"{runner.ROOT.name}_{p}" for p in ("balanced", "lite", "quality")]
+    assert paths == [f"{runner.ROOT.name}_balanced", f"{runner.ROOT.name}_lite", "mac_quality"]
 
 
 def test_question_defaults_to_balanced(monkeypatch: pytest.MonkeyPatch) -> None:

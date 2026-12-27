@@ -250,3 +250,28 @@ def duplicate(left: str, right: str) -> bool:
     return [w for w in re.findall(r"\w+", a) if w in shared] == [
         w for w in re.findall(r"\w+", b) if w in shared
     ]
+
+
+def _quantities(text: str) -> set[tuple[str, str, str]]:
+    """Compare explicit percentages and factors, preserving one-sided bounds."""
+    plain = _clean(text).replace(r"\times", "×").replace(r"\%", "%").replace("$", "")
+    pattern = (
+        r"(?:(?P<bound>\bup to|\bat most|\bдо|\bне более|≤|\bat least|\bне менее|≥)\s*)?"
+        r"(?<![\w.,])(\d+(?:[.,]\d+)?)(?:\s*(?:-+|to)\s*(\d+(?:[.,]\d+)?))?\s*"
+        r"(%|×|x\b|percent\b|раз(?:а)?\b)"
+    )
+    values = set()
+    for match in re.finditer(pattern, plain):
+        bound, number, end, unit = match.groups()
+        if end:
+            number += "-" + end
+        side = ""
+        if bound:
+            side = "min" if bound in {"at least", "не менее", "≥"} else "max"
+        values.add((number.replace(",", "."), "%" if unit in {"%", "percent"} else "x", side))
+    return values
+
+
+def preserves_quantities(text: str, fragments: Sequence[str]) -> bool:
+    """A necessary check before semantic verification, never evidence of support."""
+    return _quantities(text) <= _quantities(" ".join(fragments))

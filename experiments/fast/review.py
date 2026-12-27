@@ -45,6 +45,10 @@ PLAN = load_prompt("fast/plan.v2")
 EXTRACT = load_prompt("fast/extract.v2")
 LEAN_PLAN = load_prompt("fast/plan.v3")
 LEAN_EXTRACT = load_prompt("fast/extract.v3")
+QUALITY_PLAN = load_prompt("fast/plan.v4")
+QUALITY_EXTRACT = load_prompt("fast/extract.v4")
+QUALITY_VERIFY = load_prompt("fast/verify.v3")
+QUALITY_SCOPE = load_prompt("fast/scope.v3")
 VERIFY = load_prompt("fast/verify.v2")
 SCOPE = load_prompt("fast/scope.v2")
 # Keep room for structured output and reasoning in the 4096-token verifier window.
@@ -77,6 +81,7 @@ class _Decision(BaseModel):
 class _FastRun(p._Run):
     names: list[str] = field(default_factory=list)
     clarification: str = ""
+    quality: bool = False
     compact: bool = False
     insufficient: bool = False
     shown: set[str] = field(default_factory=set)
@@ -115,6 +120,7 @@ class Audits(BaseModel):
 class Search:
     """One sequential queue per source. Reuse successful responses within the batch."""
 
+    quality = False
     compact = False
 
     def __init__(self, sources: Sequence[PaperSource]) -> None:
@@ -180,6 +186,13 @@ class Search:
                     if error not in run.result.warnings:
                         run.warn(error)
         return rank_papers(merge_found(hits), run.question)
+
+
+class QualitySearch(Search):
+    """Use the compact evidence path with independent live sources."""
+
+    quality = True
+    compact = True
 
 
 def _add(run: _FastRun, papers: list[FoundPaper], maximum: int) -> None:
@@ -262,7 +275,7 @@ def _extract(run: _FastRun, targets: list[int], *, retry: bool) -> tuple[list[Cl
     reply = p._llm_step(
         run,
         "fast_recovery" if retry else "fast_extract",
-        LEAN_EXTRACT if run.compact else EXTRACT,
+        QUALITY_EXTRACT if run.quality else LEAN_EXTRACT if run.compact else EXTRACT,
         Findings,
         {"targets": str(targets)},
         json_schema=schema,
@@ -294,7 +307,11 @@ def _admit(run: _FastRun, reply: Findings, targets: list[int], ids: set[str]) ->
         if not text or draft.target not in targets or not set(draft.span_ids) <= ids:
             continue
         claim = p._to_claim(
-            run, text, draft.span_ids, None, prompt=LEAN_EXTRACT if run.compact else EXTRACT
+            run,
+            text,
+            draft.span_ids,
+            None,
+            prompt=QUALITY_EXTRACT if run.quality else LEAN_EXTRACT if run.compact else EXTRACT,
         )
         if claim is None or set(claim.span_ids) != set(draft.span_ids):
             continue
@@ -305,6 +322,10 @@ def _admit(run: _FastRun, reply: Findings, targets: list[int], ids: set[str]) ->
             or (c.paper_id == claim.paper_id and g.duplicate(c.text, claim.text))
             for c in seen
         ):
+            continue
+        if run.quality and not g.preserves_quantities(text, [spans[s] for s in claim.span_ids]):
+            run.rejected.append(f"{claim.paper_id}: check numeric units and upper/lower bounds")
+            run.say(f"Пропущен тезис с несовпадающей величиной или границей, раздел {draft.target}")
             continue
         if not g.attributable(
             claim.text,
@@ -366,6 +387,7 @@ def _batches(run: _FastRun, claims: list[Claim], *, scope: bool) -> list[list[di
 
 
 def _verify(run: _FastRun, claims: list[Claim]) -> None:
+    verify = QUALITY_VERIFY if run.quality else VERIFY
     checks: dict[str, Check] = {}
     audits: dict[str, str] = {}
     for batch in _batches(run, claims, scope=False):
@@ -373,7 +395,7 @@ def _verify(run: _FastRun, claims: list[Claim]) -> None:
         reply = p._llm_step(
             run,
             "fast_verify",
-            VERIFY,
+            verify,
             Checks,
             {"ids": str(sorted(keys))},
             client=run.verifier_llm,
@@ -390,7 +412,7 @@ def _verify(run: _FastRun, claims: list[Claim]) -> None:
         review = p._llm_step(
             run,
             "fast_scope",
-            SCOPE,
+            QUALITY_SCOPE if run.quality else SCOPE,
             Audits,
             {"ids": str(sorted(keys))},
             client=run.verifier_llm,
@@ -415,7 +437,7 @@ def _verify(run: _FastRun, claims: list[Claim]) -> None:
         run.result.verdicts.append(
             p.ClaimVerdict(claim_id=v.id, label=label, confidence=v.confidence, reason=v.reason)
         )
-        ref = ModelRef(model=run.verifier_llm.model, prompt_version=VERIFY.name)
+        ref = ModelRef(model=run.verifier_llm.model, prompt_version=verify.name)
         for sid in claim.span_ids:
             run.result.verifications.append(
                 Verification(
@@ -435,7 +457,7 @@ def _start(run: _FastRun, search: Search) -> tuple[str, list[int]]:
         decision = p._llm_step(
             run,
             "fast_plan",
-            LEAN_PLAN,
+            QUALITY_PLAN if run.quality else LEAN_PLAN,
             _Decision,
             {"question": run.question},
             question=run.question,
@@ -523,6 +545,7 @@ def review(
     run = _FastRun(
         question=question.strip(),
         compact=search.compact,
+        quality=search.quality,
         search_sources=tuple(source.name for source in search.sources),
         settings=settings,
         llm=writer,
@@ -589,13 +612,20 @@ def review(
                 ]
                 topics = g.terms(" ".join(t.query for t in focus))
                 candidates_local = g.relevant_papers(remaining, focus, names)
-                if any(
+                if run.quality and names:
+                    # A paper for one missing subject cannot close another subject's gap.
+                    if all(
+                        any(g.mentions(r.paper.title, [n]) for r in candidates_local) for n in names
+                    ):
+                        extra = ""
+                elif any(
                     g.mentions(row.paper.title, names)
                     or (topics and topics <= g.terms(row.paper.title + " " + row.abstract))
                     for row in candidates_local
                 ):
                     extra = ""
-                run.say(f"Gap Critic: {gaps[:2]} · {'arXiv' if extra else 'local'}")
+                channel = "+".join(run.search_sources) if extra else "local"
+                run.say(f"Gap Critic: {gaps[:2]} · {channel}")
             fresh = search.find(run, [extra]) if extra else []
             candidates_pool = merge_found([*fresh, *run.discovery])
             _add(
