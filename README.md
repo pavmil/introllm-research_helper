@@ -1,5 +1,7 @@
 # introllm-research_helper
 
+**Прогон на Mac с 48 ГБ** — [Fast Quality](experiments/fast/README.md), команда `bash scripts/mac-quality.sh`.
+
 Мультиагентная система для работы с научной литературой:
 - находит и разбирает статьи;
 - отвечает на вопросы по ним;

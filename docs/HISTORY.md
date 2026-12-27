@@ -9,6 +9,8 @@
 
 ## Где мы сейчас
 
+- 27.12.2026 · [T-0027](tasks/0027-mac-quality.md) · Подготовлен [Fast Quality для Mac](../experiments/fast/README.md) с двумя источниками и проверкой числовых ограничений. [ADR-0021](adr/0021-mac-quality.md). Результаты на целевом Mac ещё не измерены.
+
 - **Этап:** 3 — первая рабочая версия. SciStorm v0 с Gradio-интерфейсом в ветке `feat/mvp-gradio` ([T-0007](tasks/0007-mvp-pipeline-and-gradio.md)). В [T-0009](tasks/0009-local-gpt-oss-verifier.md) добавлена конфигурация с Qwen 3.8 27B Q4_K_M и отдельным GPT-OSS 20B для проверки. Установка — [INSTALL.md](INSTALL.md).
 - **Команда:** Павел, Анна, Максим, Захар. Роли — в [README](../README.md#команда).
 - **Данные:** домен ML/NLP без биомеда, 1 087 вопросов и ~2 200 статей ([ADR-0005](adr/0005-drop-biomed-and-data-volumes.md)).

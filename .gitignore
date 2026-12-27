@@ -33,3 +33,9 @@ experiments/**/cache/
 .DS_Store
 .idea/
 .vscode/
+
+# Local Mac run and handoff
+/experiments/mac_quality/
+/experiments/mac_quality.zip
+/experiments/mac_quality.zip.tmp
+/experiments/mac_quality_inputs.zip
