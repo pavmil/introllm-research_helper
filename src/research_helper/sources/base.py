@@ -64,9 +64,13 @@ class CitationPaperSource(PaperSource, Protocol):
 def _is_transient(exc: BaseException) -> bool:
     if isinstance(exc, httpx.TransportError):
         return True
-    return isinstance(exc, httpx.HTTPStatusError) and (
-        exc.response.status_code == 429 or exc.response.status_code >= 500
-    )
+    if not isinstance(exc, httpx.HTTPStatusError):
+        return False
+    response = exc.response
+    # A server-specified pause takes precedence over our short exponential retries.
+    if "Retry-After" in response.headers:
+        return False
+    return response.status_code == 429 or response.status_code >= 500
 
 
 @retry(

@@ -80,7 +80,7 @@ plugins = ["pydantic.mypy"]
 # ---------------------------------------------------------------- pytest
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-pythonpath = ["baselines"]
+pythonpath = ["baselines", "."]
 addopts = [
     "-ra",
     "--strict-markers",

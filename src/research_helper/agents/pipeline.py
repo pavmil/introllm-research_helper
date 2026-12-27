@@ -223,10 +223,12 @@ class _Run:
     progress: ProgressFn
     result: ResearchResult
     clock: Callable[[], float]
+    search_sources: tuple[str, ...] = ()
     paper_index: dict[str, FoundPaper] = field(default_factory=dict)
     targets: list[CoverageTarget] = field(default_factory=list)
     target_claims: dict[int, dict[str, bool]] = field(default_factory=dict)
     discovery: list[FoundPaper] = field(default_factory=list)
+    searched: set[str] = field(default_factory=set)
     reread_claims: list[str] = field(default_factory=list)
 
     def say(self, message: str) -> None:
@@ -262,6 +264,7 @@ def run_research(
     judge = llm if verifier_llm is None else verifier_llm
     run = _Run(
         question=question.strip(),
+        search_sources=tuple(source.name for source in sources),
         settings=settings,
         llm=llm,
         verifier_llm=judge,
@@ -1425,6 +1428,17 @@ def _write(run: _Run, plan: ResearchPlan) -> WriterDraft | None:
         return None
 
 
+def _verified_findings(run: _Run) -> str:
+    return (
+        "\n".join(
+            claim.text
+            for claim in run.result.accepted_claims()
+            if _matches_requested_scope(run, claim)
+        )
+        or "(none)"
+    )
+
+
 def _coverage_draft(run: _Run) -> WriterDraft:
     accepted = {claim.claim_id: claim for claim in run.result.accepted_claims()}
     ru = bool(re.search("[а-яё]", run.question, re.IGNORECASE))
@@ -1535,7 +1549,9 @@ def _limitations(run: _Run) -> list[str]:
     else:
         items.append("Аннотации дополнены выбранными фрагментами доступных полных текстов.")
     providers = [BUILTIN, *r.settings.providers]
-    items.append(f"Источники доказательств: {', '.join(providers)}; поиск — OpenAlex и arXiv.")
+    labels = {"arxiv": "arXiv", "openalex": "OpenAlex"}
+    search = " и ".join(labels.get(name, name) for name in run.search_sources)
+    items.append(f"Источники доказательств: {', '.join(providers)}. Поиск: {search or 'отключён'}.")
     if r.halted:
         items.append(f"Прогон остановлен досрочно: {r.halted}")
     items += [f"Предупреждение: {w}" for w in r.warnings]
