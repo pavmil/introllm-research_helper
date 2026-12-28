@@ -9,6 +9,12 @@
 
 ## Где мы сейчас
 
+- 28.12.2026 · [T-0030](tasks/0030-compose-providers.md) · Веб-приложение и три источника запускаются одной командой Docker Compose. [ADR-0024](adr/0024-compose-providers.md).
+
+- 28.12.2026 · [T-0029](tasks/0029-openrouter-providers.md) · Добавлен прямой режим OpenRouter с тремя внешними системами для Fast Quality. [ADR-0023](adr/0023-openrouter-providers.md).
+
+- 28.12.2026 · [T-0028](tasks/0028-web-fast-quality.md) · Подключён Fast Quality к веб-форме. [ADR-0022](adr/0022-web-fast-quality.md).
+
 - 27.12.2026 · [T-0027](tasks/0027-mac-quality.md) · Подготовлен [Fast Quality для Mac](../experiments/fast/README.md) с двумя источниками и проверкой числовых ограничений. [ADR-0021](adr/0021-mac-quality.md). Результаты на целевом Mac ещё не измерены.
 
 - **Этап:** 3 — первая рабочая версия. SciStorm v0 с Gradio-интерфейсом в ветке `feat/mvp-gradio` ([T-0007](tasks/0007-mvp-pipeline-and-gradio.md)). В [T-0009](tasks/0009-local-gpt-oss-verifier.md) добавлена конфигурация с Qwen 3.8 27B Q4_K_M и отдельным GPT-OSS 20B для проверки. Установка — [INSTALL.md](INSTALL.md).
@@ -323,3 +329,28 @@ SciStorm ищет статьи по отдельным методам в доп�
 Браузер ограничивает повторы при ошибках чтения статуса и предлагает проверить текущий прогон вручную. При восстановлении пропавшего прогона отображается сообщение о недоступности.
 
 [T-0022](tasks/0022-run-status-retries.md) · [ADR-0016](adr/0016-run-status-retries.md)
+
+## 28.12.2026. Fast Quality в веб-приложении
+
+[T-0028](tasks/0028-web-fast-quality.md) · [ADR-0022](adr/0022-web-fast-quality.md)
+
+Веб-форма использует общий код Fast Quality. Изменившийся отчёт можно сравнить
+с первой версией. Поиск обоих источников отображается в трассе. Проверены
+офлайн-сценарии, браузер и новый образ Docker.
+
+## 28.12.2026. Внешние системы через OpenRouter
+
+[T-0029](tasks/0029-openrouter-providers.md) · [ADR-0023](adr/0023-openrouter-providers.md)
+
+STORM, PaperQA2 и OpenScholar подключаются к веб-прогону Fast Quality.
+Для запуска без Ollama используется SCISTORM_LLM_MODE=openrouter.
+PaperQA2 индексирует документы через google/gemini-embedding-2.
+
+## 28.12.2026. Внешние системы в Docker Compose
+
+[T-0030](tasks/0030-compose-providers.md) · [ADR-0024](adr/0024-compose-providers.md)
+
+STORM, PaperQA2 и OpenScholar получают отдельные образы и тома кэша. Веб-образ
+ждёт готовности источников и обращается к ним по внутренней сети. Проверены
+запуск Compose с OpenRouter, доступность трёх источников из приложения и
+локальный маршрут на имитации Ollama.

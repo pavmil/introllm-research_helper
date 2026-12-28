@@ -11,9 +11,8 @@ numbered citations. This is the OpenScholar pipeline without the self-feedback l
 What is changed against the original, and why:
 - candidates are abstract chunks of the papers we were given plus an OpenAlex search for the
   question, instead of the peS2o datastore and Semantic Scholar (no keys, no 200 GB index);
-- generation goes to ollama ``/api/chat`` with ``think: false`` through a small client with the
-  ``client.chat.completions.create`` shape OpenScholar expects, instead of vLLM (no macOS
-  wheels) or the OpenAI API; temperature 0 and a fixed seed, like every other system here;
+- generation uses the configured Ollama or OpenRouter endpoint through a small client with
+  the ``client.chat.completions.create`` shape OpenScholar expects;
 - ``vllm`` is replaced with an empty module: it is imported at module level but only used when
   the model runs in-process.
 
@@ -31,6 +30,7 @@ from typing import Any
 import httpx
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import _openrouter
 import _service
 
 HERE = Path(__file__).resolve().parent
@@ -48,6 +48,8 @@ _state: dict[str, Any] = {}
 class _Completions:
     def __init__(self, base_url: str, num_ctx: int) -> None:
         self.base_url = base_url.rstrip("/")
+        self.remote = _openrouter.enabled(self.base_url)
+        self.calls: list[dict[str, Any]] = []
         self.num_ctx = num_ctx
 
     def create(
@@ -66,9 +68,13 @@ class _Completions:
                 "num_ctx": self.num_ctx,
             },
         }
-        response = httpx.post(f"{self.base_url}/api/chat", json=body, timeout=900)
-        response.raise_for_status()
-        content = response.json().get("message", {}).get("content", "")
+        if self.remote:
+            data = _openrouter.chat(model, messages, max_tokens, self.calls, timeout=900)
+        else:
+            response = httpx.post(f"{self.base_url}/api/chat", json=body, timeout=900)
+            response.raise_for_status()
+            data = response.json()
+        content = data.get("message", {}).get("content", "")
         message = types.SimpleNamespace(content=content)
         return types.SimpleNamespace(choices=[types.SimpleNamespace(message=message)])
 
@@ -116,10 +122,11 @@ def run(request: dict[str, Any]) -> dict[str, Any]:
     ctxs, notes = _candidates(request)
     if not ctxs:
         return {"answer": "", "passages": [], "notes": [*notes, "no candidate passages"]}
+    client = OllamaChatClient(llm["base_url"], int(llm.get("num_ctx", 16384)))
     scholar = module.OpenScholar(
         model=None,
         tokenizer=None,
-        client=OllamaChatClient(llm["base_url"], int(llm.get("num_ctx", 16384))),
+        client=client,
         api_model_name=model,
         use_contexts=True,
         top_n=TOP_N,
@@ -161,6 +168,7 @@ def run(request: dict[str, Any]) -> dict[str, Any]:
         "answer": answer,
         "passages": passages[: int(request.get("max_passages", 20))],
         "notes": notes,
+        "calls": client.chat.completions.calls,
     }
 
 

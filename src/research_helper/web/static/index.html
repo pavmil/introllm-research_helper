@@ -6,8 +6,8 @@
   <meta name="theme-color" content="#f6f7f4">
   <title>SciStorm</title>
   <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="/static/app.css?v=20261225-3">
-  <script type="module" src="/static/app.js?v=20261225-3"></script>
+  <link rel="stylesheet" href="/static/app.css?v=20261228-2">
+  <script type="module" src="/static/app.js?v=20261228-2"></script>
 </head>
 <body>
   <header class="topbar">
@@ -36,6 +36,12 @@
             <a class="jump" id="jump-result" href="#run-area" hidden>К результатам ↓</a>
           </div>
           <p class="inline-error" id="form-error" role="alert" hidden></p>
+          <fieldset id="provider-options">
+            <legend>Внешние системы</legend>
+            <label class="toggle"><input type="checkbox" value="storm" data-provider-default>STORM</label>
+            <label class="toggle"><input type="checkbox" value="paperqa" data-provider-default>PaperQA2</label>
+            <label class="toggle"><input type="checkbox" value="openscholar" data-provider-default>OpenScholar</label>
+          </fieldset>
           <div class="examples">
             <p>Вопросы для примера</p>
             <ul>

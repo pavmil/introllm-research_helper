@@ -19,7 +19,11 @@ async function restore(t, responses) {
     document: { getElementById: element, createElement: () => ({}), querySelectorAll: () => [] },
     location: { hash: '' },
     window: { addEventListener() {}, scrollTo() {}, matchMedia: () => ({ matches: false }) },
-    sessionStorage: { getItem: key => storage.get(key), removeItem: key => storage.delete(key) },
+    sessionStorage: {
+      getItem: key => storage.get(key),
+      setItem: (key, value) => storage.set(key, value),
+      removeItem: key => storage.delete(key),
+    },
     localStorage: { getItem: () => null, setItem() {} },
   };
   for (const [key, value] of Object.entries(globals)) {
@@ -47,6 +51,42 @@ async function restore(t, responses) {
     },
   };
 }
+
+test('new runs send the selected services, including an explicit empty list', async (t) => {
+  const app = await restore(t, [404]);
+  const submitted = [];
+  let state = 'running';
+  const options = app.element('provider-options');
+  const checkboxes = ['storm', 'paperqa', 'openscholar'].map(value => ({ value, checked: true }));
+  options.querySelectorAll = selector => {
+    assert.equal(selector, 'input:checked');
+    return checkboxes.filter(input => input.checked);
+  };
+  app.element('question').value = 'How does RAG work?';
+  app.element('papers').value = '8';
+  t.mock.method(globalThis, 'fetch', async (url, request) => {
+    if (url === '/api/runs') {
+      submitted.push(JSON.parse(request.body).providers);
+      return Response.json({ id: 'new' }, { status: 202 });
+    }
+    return Response.json({ state });
+  });
+  const submit = async () => {
+    await app.element('run-form').submit({ preventDefault() {} });
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(options.disabled, true);
+  };
+  checkboxes[1].checked = false;
+  await submit();
+  state = 'failed';
+  await app.tick(900);
+  assert.equal(options.disabled, false);
+  assert.equal(submitted.length, 1);
+  for (const input of checkboxes) input.checked = false;
+  state = 'running';
+  await submit();
+  assert.deepEqual(submitted, [['storm', 'openscholar'], []]);
+});
 
 test('persistent HTTP 500 stops after three retries and manual recovery checks the same run', async (t) => {
   const app = await restore(t, [500, 500, 500, 500, 'running']);

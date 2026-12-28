@@ -1,0 +1,10 @@
+*
+!Dockerfile
+!_service.py
+!_openrouter.py
+!storm/
+!paperqa/
+!openscholar/
+!*/server.py
+!*/pyproject.toml
+!*/uv.lock

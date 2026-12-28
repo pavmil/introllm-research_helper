@@ -8,7 +8,9 @@ from os import getenv
 from pathlib import Path
 
 import httpx
+from pydantic import Field
 
+from research_helper.agents.fast.review import RECOVERY, FocusedArxiv, QualitySearch, review
 from research_helper.agents.pipeline import (
     ProgressFn,
     ResearchResult,
@@ -24,15 +26,22 @@ from research_helper.config import (
     load_models_config,
 )
 from research_helper.controller.loop_guard import Budget, LoopGuard
+from research_helper.errors import ConfigError
 from research_helper.llm.client import LLMClient, OllamaClient
 from research_helper.llm.gateway import FallbackLLM
-from research_helper.llm.openrouter import OpenRouterClient
+from research_helper.llm.openrouter import OPENROUTER_BASE_URL, OpenRouterClient
 from research_helper.providers.base import HttpEvidenceProvider
 from research_helper.sources.arxiv import ArxivSource
 from research_helper.sources.openalex import OpenAlexSource
 from research_helper.telemetry.history import TraceHistory
 
 UI_BUDGET_PROFILE = "ui"
+
+
+class QualityResult(ResearchResult):
+    """Keep the first report for the browser without changing the serialized result."""
+
+    before: ResearchResult = Field(exclude=True)
 
 
 @dataclass(frozen=True)
@@ -59,22 +68,71 @@ def default_backend(
 
 
 def backend_from_config(config: ModelsConfig, budget: Budget, history: TraceHistory) -> UIBackend:
-    """Build the pipeline gateway with the supplied endpoint configuration and trace store."""
-    probe = OllamaClient(config.ollama)
+    """Build the original pipeline for Gradio."""
+    return _build_backend(config, budget, history, web=False)
+
+
+def web_backend_from_config(
+    config: ModelsConfig, budget: Budget, history: TraceHistory
+) -> UIBackend:
+    """Use Fast Quality for the research form, including external evidence."""
+    return _build_backend(config, budget, history, web=True)
+
+
+def _build_backend(
+    config: ModelsConfig, budget: Budget, history: TraceHistory, *, web: bool
+) -> UIBackend:
+    mode = getenv("SCISTORM_LLM_MODE", "local")
+    if mode not in {"local", "openrouter"}:
+        raise ConfigError("SCISTORM_LLM_MODE must be local or openrouter")
+    if mode == "openrouter":
+        if not getenv("OPENROUTER_API_KEY", "").strip():
+            raise ConfigError("OpenRouter requires OPENROUTER_API_KEY")
+        config = _remote_config(config)
+
+    def list_models() -> list[str]:
+        if mode == "openrouter":
+            return [config.ollama.model]
+        return OllamaClient(config.ollama).list_models()
 
     def run(
         question: str, settings: ResearchSettings, model: str, on_progress: ProgressFn
     ) -> ResearchResult:
+        if mode == "openrouter":
+            model = config.openrouter_models.get(model, model)
         llm_settings = config.ollama.model_copy(update={"model": model or config.ollama.model})
         guard = LoopGuard(budget)
         with httpx.Client() as remote_http:
+            writer = _llm_client(config, llm_settings, guard, remote_http)
+            judge = (
+                _llm_client(config, config.ollama_verifier, guard, remote_http)
+                if config.ollama_verifier
+                else writer
+            )
+            if web:
+                search = QualitySearch([OpenAlexSource(), FocusedArxiv()])
+                search.settings = search.settings.model_copy(
+                    update={"max_papers": settings.max_papers, "providers": settings.providers}
+                )
+                if settings.providers:
+                    search.providers = _providers(config, llm_settings)
+                before, after, _ = review(
+                    question,
+                    writer,
+                    judge,
+                    search,
+                    guard,
+                    recovery_seconds=RECOVERY,
+                    on_progress=on_progress,
+                )
+                if before.report_markdown != after.report_markdown:
+                    return QualityResult(**dict(after), before=before)
+                return after
             return run_research(
                 question,
                 settings,
-                llm=_llm_client(config, llm_settings, guard, remote_http),
-                verifier_llm=_llm_client(config, config.ollama_verifier, guard, remote_http)
-                if config.ollama_verifier
-                else None,
+                llm=writer,
+                verifier_llm=judge,
                 sources=[OpenAlexSource(), ArxivSource()],
                 providers=_providers(config, llm_settings),
                 guard=guard,
@@ -89,11 +147,32 @@ def backend_from_config(config: ModelsConfig, budget: Budget, history: TraceHist
 
     return UIBackend(
         run=run,
-        list_models=probe.list_models,
+        list_models=list_models,
         provider_status=status,
         default_model=config.ollama.model,
         verifier_model=config.ollama_verifier.model if config.ollama_verifier else None,
         history=history,
+    )
+
+
+def _remote_config(config: ModelsConfig) -> ModelsConfig:
+    def remote(settings: OllamaSettings) -> OllamaSettings:
+        model = config.openrouter_models.get(settings.model)
+        if not model:
+            raise ConfigError("Missing OpenRouter mapping for the configured model")
+        return settings.model_copy(
+            update={
+                "base_url": OPENROUTER_BASE_URL,
+                "model": model,
+                "embedding_model": "google/gemini-embedding-2",
+            }
+        )
+
+    return config.model_copy(
+        update={
+            "ollama": remote(config.ollama),
+            "ollama_verifier": remote(config.ollama_verifier) if config.ollama_verifier else None,
+        }
     )
 
 
@@ -104,6 +183,13 @@ def _providers(config: ModelsConfig, llm: OllamaSettings) -> dict[str, HttpEvide
 def _llm_client(
     config: ModelsConfig, settings: OllamaSettings, guard: LoopGuard, http: httpx.Client
 ) -> LLMClient:
+    if settings.base_url == OPENROUTER_BASE_URL:
+        if settings.model not in config.openrouter_models.values():
+            raise ConfigError("Model is not configured for OpenRouter")
+        key = getenv("OPENROUTER_API_KEY", "").strip()
+        if not key:
+            raise ConfigError("OpenRouter requires OPENROUTER_API_KEY")
+        return OpenRouterClient(settings.model, settings, key, guard, http=http)
     local = OllamaClient(settings)
     model = config.openrouter_models.get(settings.model)
     if not model:

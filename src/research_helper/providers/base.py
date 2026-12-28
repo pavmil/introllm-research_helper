@@ -65,8 +65,17 @@ class ProviderPassage(_Wire):
     score: float | None = None
 
 
+class ProviderCall(_Wire):
+    """Usage reported by one remote chat or embedding request."""
+
+    input_tokens: int = Field(default=0, ge=0)
+    output_tokens: int = Field(default=0, ge=0)
+    cost_usd: float | None = Field(default=None, ge=0, allow_inf_nan=False)
+
+
 class ProviderReply(_Wire):
     provider: str
+    calls: list[ProviderCall] = Field(default_factory=list)
     answer: str = ""
     passages: list[ProviderPassage] = Field(default_factory=list)
     seconds: float = 0.0
@@ -133,7 +142,10 @@ class HttpEvidenceProvider:
         try:
             response = self._http.post("/run", json=request.model_dump(), timeout=self._timeout)
             response.raise_for_status()
-            return ProviderReply.model_validate(response.json())
+            reply = ProviderReply.model_validate(response.json())
+            if reply.provider != self.name:
+                raise SourceError(f"Unexpected provider identity for {self.name}")
+            return reply
         except httpx.HTTPStatusError as exc:
             detail = exc.response.text[:300]
             raise SourceError(f"provider {self.name} failed: {detail}") from exc

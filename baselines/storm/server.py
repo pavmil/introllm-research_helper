@@ -5,7 +5,8 @@ Run from this folder: ``uv run python server.py`` (port 8701). The core calls ``
 What is changed against vanilla STORM, and why:
 - search goes to OpenAlex plus the papers our pipeline already found, not to a web search API:
   no paid keys, and sources are papers;
-- the LM calls ollama ``/api/chat`` directly with ``think: false``. litellm 1.78 (pinned by the
+- the LM calls OpenRouter Chat Completions or ollama ``/api/chat`` directly. In local mode,
+  ``think: false`` is set explicitly because litellm 1.78 (pinned by the
   STORM environment) ignores ``think``/``reasoning_effort`` for ollama, and qwen3 then spends the
   whole ``max_tokens`` on reasoning and returns cut answers;
 - small settings so one run takes minutes on a laptop: 2 perspectives x 2 turns, 3 results per
@@ -31,6 +32,7 @@ import httpx
 from knowledge_storm import STORMWikiLMConfigs, STORMWikiRunner, STORMWikiRunnerArguments
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import _openrouter
 import _service
 
 NAME = "storm"
@@ -76,13 +78,15 @@ _STOP = frozenset(
 
 
 class OllamaLM(dspy.dsp.LM):
-    """dspy 2.4 LM over ollama /api/chat with thinking disabled."""
+    """dspy 2.4 LM over the configured chat endpoint with thinking disabled."""
 
     def __init__(self, model: str, base_url: str, num_ctx: int, max_tokens: int) -> None:
         super().__init__(model=model)
         self.kwargs = {**self.kwargs, "max_tokens": max_tokens, "temperature": 0.0}
         self.provider = "ollama"
         self.base_url = base_url.rstrip("/")
+        self.remote = _openrouter.enabled(self.base_url)
+        self.calls: list[dict[str, Any]] = []
         self.num_ctx = num_ctx
         self.prompt_tokens = 0
         self.completion_tokens = 0
@@ -102,9 +106,18 @@ class OllamaLM(dspy.dsp.LM):
                 "seed": 42,
             },
         }
-        response = httpx.post(f"{self.base_url}/api/chat", json=body, timeout=600)
-        response.raise_for_status()
-        data: dict[str, Any] = response.json()
+        if self.remote:
+            data = _openrouter.chat(
+                body["model"],
+                body["messages"],
+                body["options"]["num_predict"],
+                self.calls,
+                timeout=600,
+            )
+        else:
+            response = httpx.post(f"{self.base_url}/api/chat", json=body, timeout=600)
+            response.raise_for_status()
+            data = response.json()
         with self._lock:
             self.prompt_tokens += int(data.get("prompt_eval_count") or 0)
             self.completion_tokens += int(data.get("eval_count") or 0)
@@ -198,8 +211,12 @@ def _words(text: str) -> set[str]:
 def run(request: dict[str, Any]) -> dict[str, Any]:
     llm = request["llm"]
 
+    models: list[OllamaLM] = []
+
     def lm(max_tokens: int) -> OllamaLM:
-        return OllamaLM(llm["model"], llm["base_url"], int(llm.get("num_ctx", 16384)), max_tokens)
+        model = OllamaLM(llm["model"], llm["base_url"], int(llm.get("num_ctx", 16384)), max_tokens)
+        models.append(model)
+        return model
 
     configs = STORMWikiLMConfigs()
     configs.set_conv_simulator_lm(lm(500))
@@ -235,7 +252,12 @@ def run(request: dict[str, Any]) -> dict[str, Any]:
     answer = article.strip()
     if sources:
         answer += "\n\n**Источники STORM**\n\n" + "\n".join(sources)
-    return {"answer": answer, "passages": passages, "notes": rm.notes}
+    return {
+        "answer": answer,
+        "passages": passages,
+        "notes": rm.notes,
+        "calls": [call for model in models for call in model.calls],
+    }
 
 
 def trim_outline(outline: str, max_sections: int) -> str:

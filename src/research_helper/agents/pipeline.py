@@ -581,6 +581,24 @@ def _collect_evidence(
     reader = next((s for s in sources if isinstance(s, FullTextPaperSource)), None)
     if run.targets and reader is not None:
         evidence = _read_primary_articles(run, reader) + evidence
+    evidence += _external_evidence(run, providers, bounded=False)
+    collected = unique_spans(evidence)
+    run.result.evidence = select_evidence(
+        collected, run.settings.max_evidence_chars, cost=lambda e: len(_evidence_line(run, e))
+    )
+    if len(run.result.evidence) < len(collected):
+        run.warn(
+            f"в контекст эксперта вошло {len(run.result.evidence)} из {len(collected)} фрагментов "
+            f"(лимит {run.settings.max_evidence_chars} символов)"
+        )
+    run.say(f"Фрагментов доказательств всего: {len(run.result.evidence)}")
+
+
+def _external_evidence(
+    run: _Run, providers: Mapping[str, EvidenceProvider], *, bounded: bool
+) -> list[EvidenceSpan]:
+    """Collect source passages once, keeping the native answers out of the evidence ledger."""
+    evidence: list[EvidenceSpan] = []
     for name in run.settings.providers:
         provider = providers.get(name)
         if provider is None:
@@ -592,10 +610,35 @@ def _collect_evidence(
             with observe("execute_tool", f"collect.{name}") as span:
                 reply = provider.collect(run.question, run.result.papers)
                 span.set_attribute("scistorm.output_count", len(reply.passages))
+                if reply.calls:
+                    span.set_attribute("gen_ai.provider.name", "openrouter")
+                    span.set_attribute("scistorm.llm_calls", len(reply.calls))
+                    span.set_attribute(
+                        "gen_ai.usage.input_tokens", sum(call.input_tokens for call in reply.calls)
+                    )
+                    span.set_attribute(
+                        "gen_ai.usage.output_tokens",
+                        sum(call.output_tokens for call in reply.calls),
+                    )
+                    costs = [call.cost_usd for call in reply.calls if call.cost_usd is not None]
+                    if costs:
+                        span.set_attribute("scistorm.cost_usd", sum(costs))
+                    if len(costs) != len(reply.calls):
+                        span.set_attribute("scistorm.incomplete_cost", True)
+                    for call in reply.calls:
+                        run.guard.record_llm_call(
+                            tokens=call.input_tokens + call.output_tokens,
+                            cost_usd=call.cost_usd or 0,
+                        )
         except SourceError as exc:
             run.warn(f"{name}: {exc}")
             continue
         spans, new_papers = passages_to_evidence(reply, run.result.papers)
+        if bounded:
+            available = max(0, run.settings.max_papers - len(run.result.papers))
+            new_papers = new_papers[:available]
+            allowed = set(run.paper_index) | {p.paper.paper_id for p in new_papers}
+            spans = [e for e in spans if e.span.paper_id in allowed]
         run.result.papers += new_papers
         run.paper_index.update({p.paper.paper_id: p for p in new_papers})
         evidence += spans
@@ -604,16 +647,7 @@ def _collect_evidence(
         run.result.provider_notes += [f"{name}: {note}" for note in reply.notes]
         run.guard.record_progress(len(spans))
         run.say(f"{name}: {len(spans)} фрагментов за {reply.seconds:.0f} с")
-    collected = unique_spans(evidence)
-    run.result.evidence = select_evidence(
-        collected, run.settings.max_evidence_chars, cost=lambda e: len(_evidence_line(run, e))
-    )
-    if len(run.result.evidence) < len(collected):
-        run.warn(
-            f"в контекст эксперта вошло {len(run.result.evidence)} из {len(collected)} фрагментов "
-            f"(лимит {run.settings.max_evidence_chars} символов)"
-        )
-    run.say(f"Фрагментов доказательств всего: {len(run.result.evidence)}")
+    return evidence
 
 
 def _read_primary_articles(run: _Run, reader: FullTextPaperSource) -> list[EvidenceSpan]:
@@ -1544,11 +1578,18 @@ def _limitations(run: _Run) -> list[str]:
         f"утверждений: {len(r.claims)}, из них не подтвердились проверкой: {rejected}.",
         f"Внутренняя проверка утверждений выполнена моделью {run.verifier_llm.model}.",
     ]
-    if not full_text:
+    if any(e.provider in {"storm", "openscholar", "paperqa"} for e in r.evidence):
+        items.append(
+            "Использованы аннотации и фрагменты внешних систем. "
+            "Доступность полных текстов зависит от источника."
+        )
+    elif not full_text:
         items.append("Работаем по аннотациям статей: детали методов и результатов могут теряться.")
     else:
         items.append("Аннотации дополнены выбранными фрагментами доступных полных текстов.")
-    providers = [BUILTIN, *r.settings.providers]
+    providers = list(dict.fromkeys(e.provider for e in r.evidence))
+    if not providers:
+        providers = ["нет фрагментов"]
     labels = {"arxiv": "arXiv", "openalex": "OpenAlex"}
     search = " и ".join(labels.get(name, name) for name in run.search_sources)
     items.append(f"Источники доказательств: {', '.join(providers)}. Поиск: {search or 'отключён'}.")

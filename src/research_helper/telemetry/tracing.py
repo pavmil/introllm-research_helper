@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
+from threading import Lock
 from time import time_ns
 from typing import Literal
 
@@ -78,6 +79,7 @@ class TraceCapture:
         self.session_id = session_id
         self.emit = emit
         self.records: dict[str, SpanRecord] = {}
+        self._lock = Lock()
         self.trace_id = ""
         provider = TracerProvider(
             resource=Resource.create({"service.name": "scistorm"}), shutdown_on_exit=False
@@ -102,6 +104,10 @@ class TraceCapture:
 
     def update(self, span: ReadableSpan) -> None:
         """Publish an immutable snapshot when a span starts or ends."""
+        with self._lock:
+            self._update(span)
+
+    def _update(self, span: ReadableSpan) -> None:
         ctx = span.get_span_context()
         if ctx is None:
             return

@@ -55,6 +55,10 @@ def test_web_runs_expose_optional_journal_and_restore_private_history(tmp_path: 
         assert "HttpOnly" in index.headers["set-cookie"]
         assert "Показывать журнал" in index.text
         assert 'id="papers"' in index.text
+        assert 'id="provider-options"' in index.text
+        assert 'value="storm" checked' not in index.text
+        assert 'value="paperqa" checked' not in index.text
+        assert 'value="openscholar" checked' not in index.text
         assert 'id="perspectives"' not in index.text
         assert 'id="questions"' not in index.text
         assert 'name="model"' not in index.text

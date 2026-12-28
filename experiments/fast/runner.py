@@ -20,6 +20,7 @@ import httpx
 import yaml
 from pydantic import BaseModel
 
+from research_helper.agents.fast.review import RECOVERY
 from research_helper.agents.pipeline import ResearchResult
 from research_helper.config import OllamaSettings, load_budget, load_models_config
 from research_helper.controller import LoopGuard
@@ -40,7 +41,6 @@ PROFILES = {
 }
 LIMIT = 10 * 3600
 RESERVE = 90  # Worker teardown, writing results and final summary.
-RECOVERY = 65  # Do not begin optional recovery close to the question deadline.
 FILES = {
     "03_pilot_50": "a677cb996b42e59e84b86700a0de58286a069c9645e9ab1ed72226c2fdeed515",
     "02_behavior_24": "a932d03890cc5e370724cd7c162fc60137941322345164cd9676af1cda1485b5",

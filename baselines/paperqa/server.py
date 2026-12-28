@@ -4,12 +4,12 @@ Run from this folder: ``uv run python server.py`` (port 8702). The core calls ``
 
 PaperQA2 works on full texts, which our core does not have yet: the service downloads the PDFs
 of the papers it is given (arXiv and open-access links, cached on disk), falls back to the
-abstract when a PDF is unavailable, indexes them with a local ollama embedding model and runs
+abstract when a PDF is unavailable, indexes them with the configured embedding model and runs
 ``Docs.aquery`` (retrieve -> rerank-and-summarise chunks -> answer).
 
 Settings that differ from PaperQA2 defaults, and why:
-- every model is a local ollama model (``ollama_chat/...``) with ``think: false``, seed 42 and
-  the core's ``num_ctx``;
+- in local mode every model is an ollama model (``ollama_chat/...``) with ``think: false``,
+  seed 42 and the core's ``num_ctx``;
 - ``use_doc_details=False`` (no Crossref/S2 metadata calls: we pass title and citation) and
   ``multimodal=False`` (no image enrichment LLM);
 - 1200-character chunks, so a returned passage fits the core's span limit uncut;
@@ -34,10 +34,15 @@ from typing import Any
 os.environ.setdefault("LITELLM_LOCAL_MODEL_COST_MAP", "True")  # no cost-map download at start
 
 import httpx
+from lmi.embeddings import EmbeddingModel
+from lmi.llms import LLMModel
+from lmi.types import LLMResult
 from paperqa import Docs, Settings
-from paperqa.settings import AnswerSettings, ParsingSettings
+from paperqa.settings import AgentSettings, AnswerSettings, ParsingSettings
+from pydantic import Field
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import _openrouter
 import _service
 
 NAME = "paperqa"
@@ -53,33 +58,97 @@ _SAFE_NAME = re.compile(r"[^A-Za-z0-9._-]")
 _last_arxiv_fetch = 0.0
 
 
+class OpenRouterModel(LLMModel):
+    """PaperQA2 uses single text completions for summaries and the final answer."""
+
+    calls: list[dict[str, Any]] = Field(default_factory=list)
+
+    async def call_single(
+        self,
+        messages: list[Any] | str,
+        callbacks: Any = None,
+        name: str | None = None,
+        **kwargs: Any,
+    ) -> LLMResult:
+        if callbacks or kwargs.get("tools"):
+            raise ValueError("This service supports only plain text completions")
+        items = (
+            [{"role": "user", "content": messages}]
+            if isinstance(messages, str)
+            else [{"role": msg.role, "content": msg.content} for msg in messages]
+        )
+        calls: list[dict[str, Any]] = []
+        response = await asyncio.to_thread(
+            _openrouter.chat, self.name, items, 4096, calls, timeout=600
+        )
+        self.calls.extend(calls)
+        usage = calls[0]
+        return LLMResult(
+            name=name,
+            model=self.name,
+            text=response["message"]["content"],
+            prompt_count=usage["input_tokens"],
+            completion_count=usage["output_tokens"],
+            cost=usage["cost_usd"] or 0.0,
+        )
+
+
+class OpenRouterEmbeddings(EmbeddingModel):
+    """Keep the original embedding usage, including the cost omitted by LiteLLM."""
+
+    calls: list[dict[str, Any]] = Field(default_factory=list)
+
+    async def embed_documents(self, texts: list[str]) -> list[list[float]]:
+        vectors: list[list[float]] = []
+        async with httpx.AsyncClient(
+            base_url=_openrouter.API_BASE,
+            headers={"Authorization": "Bearer " + os.environ["OPENROUTER_API_KEY"].strip()},
+            timeout=120,
+        ) as client:
+            for start in range(0, len(texts), 16):
+                batch = texts[start : start + 16]
+                response = await client.post(
+                    "/embeddings", json={"model": self.name, "input": batch}
+                )
+                response.raise_for_status()
+                payload = response.json()
+                self.calls.append(_openrouter.usage_record(payload.get("usage") or {}))
+                rows = sorted(payload["data"], key=lambda row: row["index"])
+                if [row["index"] for row in rows] != list(range(len(batch))):
+                    raise ValueError("Invalid OpenRouter embedding indices")
+                vectors.extend(row["embedding"] for row in rows)
+        return vectors
+
+
 def settings_for(llm: dict[str, Any]) -> Settings:
-    model = f"ollama_chat/{llm['model']}"
+    remote = _openrouter.enabled(llm["base_url"])
+    model = f"openrouter/{llm['model']}" if remote else f"ollama_chat/{llm['model']}"
+    embedding = (
+        f"openrouter/{llm['embedding_model']}" if remote else f"ollama/{llm['embedding_model']}"
+    )
+    params: dict[str, Any] = {
+        "model": model,
+        "api_base": llm["base_url"],
+        "temperature": 0.0,
+        "timeout": 600,
+    }
+    if remote:
+        # Keep the settings consistent with the HTTP adapters passed to Docs.
+        params["extra_body"] = {"reasoning": {"enabled": False}}
+    else:
+        # Changing num_ctx causes Ollama to reload the model.
+        params.update(seed=42, num_ctx=int(llm.get("num_ctx", 16384)), think=False)
     router = {
         "name": model,
-        "model_list": [
-            {
-                "model_name": model,
-                "litellm_params": {
-                    "model": model,
-                    "api_base": llm["base_url"],
-                    "temperature": 0.0,
-                    "seed": 42,
-                    # The same context size as the core: a request with another num_ctx makes
-                    # ollama reload the model, and while a reload is pending it can hang.
-                    "num_ctx": int(llm.get("num_ctx", 16384)),
-                    "think": False,
-                    "timeout": 600,
-                },
-            }
-        ],
+        "model_list": [{"model_name": model, "litellm_params": params}],
     }
     return Settings(
         llm=model,
         llm_config=router,
         summary_llm=model,
         summary_llm_config=router,
-        embedding=f"ollama/{llm['embedding_model']}",
+        agent=AgentSettings(agent_llm=model, agent_llm_config=router),
+        embedding=embedding,
         embedding_config={"kwargs": {"api_base": llm["base_url"], "timeout": 120}},
         temperature=0.0,
         answer=AnswerSettings(
@@ -100,7 +169,11 @@ def run(request: dict[str, Any]) -> dict[str, Any]:
 
 
 async def _run(request: dict[str, Any]) -> dict[str, Any]:
-    settings = settings_for(request["llm"])
+    llm = request["llm"]
+    settings = settings_for(llm)
+    remote = _openrouter.enabled(llm["base_url"])
+    embedding = OpenRouterEmbeddings(name=llm["embedding_model"]) if remote else None
+    model = OpenRouterModel(name=llm["model"]) if remote else None
     docs = Docs()
     notes: list[str] = []
     titles: dict[str, str] = {}
@@ -124,18 +197,31 @@ async def _run(request: dict[str, Any]) -> dict[str, Any]:
                     docname=docname,
                     title=paper["title"],
                     settings=settings,
+                    embedding_model=embedding,
+                    llm_model=model,
                 )
-            except Exception as exc:  # one bad document must not stop the run
-                logger.exception("could not index %s", docname)
-                notes.append(f"{docname}: could not index ({type(exc).__name__}: {exc})"[:300])
+            except Exception as exc:  # noqa: BLE001 - isolate failures for individual PDFs
+                logger.warning("could not index %s: %s", docname, type(exc).__name__)
+                notes.append(f"{docname}: could not index ({type(exc).__name__})")
                 continue
             if added:
                 titles[docname] = paper["title"]
                 urls[docname] = paper.get("url")
                 full_texts += path.suffix == ".pdf"
         if not titles:
-            return {"answer": "", "passages": [], "notes": [*notes, "no documents indexed"]}
-        session = await docs.aquery(request["question"], settings=settings)
+            return {
+                "answer": "",
+                "passages": [],
+                "notes": [*notes, "no documents indexed"],
+                "calls": embedding.calls if embedding else [],
+            }
+        session = await docs.aquery(
+            request["question"],
+            settings=settings,
+            embedding_model=embedding,
+            llm_model=model,
+            summary_llm_model=model,
+        )
     summary = f"indexed {len(titles)} papers, {full_texts} of them as full-text PDF"
     if skipped:
         summary += f"; skipped {skipped} without a PDF or an abstract"
@@ -154,7 +240,12 @@ async def _run(request: dict[str, Any]) -> dict[str, Any]:
             )
         )
     answer = getattr(session, "formatted_answer", "") or session.answer
-    return {"answer": answer, "passages": passages, "notes": notes}
+    return {
+        "answer": answer,
+        "passages": passages,
+        "notes": notes,
+        "calls": [*embedding.calls, *model.calls] if embedding and model else [],
+    }
 
 
 def _document(paper: dict[str, Any], tmp: Path) -> tuple[Path | None, str | None]:

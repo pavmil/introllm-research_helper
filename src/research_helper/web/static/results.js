@@ -44,10 +44,10 @@ function renderClaims(result, context) {
 }
 
 // The report numbers distinct papers in order of first citation, not individual claims.
-export function citationGroups(result) {
+export function citationGroups(result, citedIds = result.cited_claim_ids) {
   const claims = new Map(result.claims.map((claim) => [claim.claim_id, claim]));
   const groups = new Map();
-  for (const id of result.cited_claim_ids) {
+  for (const id of citedIds) {
     const claim = claims.get(id);
     if (!claim) continue;
     if (!groups.has(claim.paper_id)) groups.set(claim.paper_id, []);
@@ -74,12 +74,12 @@ export function citationMarkers(text, count) {
     .filter((match) => match[1].split(',').every((number) => Number(number) <= count));
 }
 
-function linkCitations(report, result, context) {
-  const groups = citationGroups(result);
+function linkCitations(report, groups, context) {
   if (!groups.length) return;
   const walker = document.createTreeWalker(report, NodeFilter.SHOW_TEXT);
   const nodes = [];
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    if (node.parentElement.matches('.first-report > summary')) break;
     if (node.parentElement.matches('h2') && ['Ограничения', 'Источники'].includes(node.data)) break;
     if (!node.parentElement.closest('a, code, pre, h1, h2, h3, h4, h5, h6')) nodes.push(node);
   }
@@ -91,19 +91,22 @@ function linkCitations(report, result, context) {
     for (const match of markers) {
       content.append(node.data.slice(offset, match.index));
       const numbers = match[1].split(',');
-      if (numbers.length > 1) content.append('[');
+      const citation = el('span', undefined, 'citation-ref');
+      if (numbers.length > 1) citation.append('[');
       for (const [index, raw] of numbers.entries()) {
         const number = Number(raw);
-        if (index) content.append(', ');
+        if (index) citation.append(', ');
         const button = el('button', numbers.length === 1 ? match[0] : String(number), 'citation');
         button.type = 'button';
         button.setAttribute('aria-haspopup', 'dialog');
         button.setAttribute('aria-label', `Открыть источник [${number}]`);
         button.addEventListener('click', () => openCitation(number, groups[number - 1], context));
-        content.append(button);
+        citation.append(button);
       }
-      if (numbers.length > 1) content.append(']');
+      if (numbers.length > 1) citation.append(']');
       offset = match.index + match[0].length;
+      if (/[.,;:!?]/.test(node.data[offset])) citation.append(node.data[offset++]);
+      content.append(citation);
     }
     content.append(node.data.slice(offset));
     node.replaceWith(content);
@@ -159,7 +162,12 @@ export function renderResult(result) {
     cited: new Set(result.cited_claim_ids),
   };
   renderClaims(result, context);
-  linkCitations(report, result, context);
+  linkCitations(report, citationGroups(result), context);
+  const first = report.querySelector('[data-first-claims]');
+  if (first) {
+    const ids = first.dataset.firstClaims.split(' ').filter(Boolean);
+    linkCitations(first, citationGroups(result, ids), context);
+  }
   renderEvidence(result, papers);
   renderPapers(result);
   renderStatistics(result);

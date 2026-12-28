@@ -1,6 +1,6 @@
 import { byId, el, empty } from './dom.js';
-import { renderResult } from './results.js?v=20261224';
-import { historyLabel, renderHistoryMetrics, renderTrace } from './trace.js';
+import { renderResult } from './results.js?v=20261228';
+import { historyLabel, renderHistoryMetrics, renderTrace } from './trace.js?v=20261228';
 
 const runForm = byId('run-form');
 const question = byId('question');
@@ -68,6 +68,7 @@ function showRun(data) {
   retryStatus.hidden = true;
   const busy = busyStates.has(data.state);
   byId('run-submit').disabled = busy;
+  byId('provider-options').disabled = busy;
   byId('submit-label').textContent = busy ? 'Исследуем…' : 'Исследовать';
   byId('jump-result').hidden = false;
   const text = stateCopy[data.state] + (data.trace_saved === false ? ' Трасса не сохранилась.' : '');
@@ -138,6 +139,7 @@ function requestBody() {
   return {
     question: question.value.trim(),
     max_papers: Number(byId('papers').value),
+    providers: Array.from(byId('provider-options').querySelectorAll('input:checked'), input => input.value),
     session_id: sessionId(),
   };
 }

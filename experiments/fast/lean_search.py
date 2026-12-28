@@ -4,11 +4,11 @@ from __future__ import annotations
 
 import json
 import logging
-import re
 import time
 from pathlib import Path
 
-from research_helper.sources import ArxivSource, FoundPaper, PaperSource, merge_found
+from research_helper.agents.fast.review import FocusedArxiv as FocusedArxiv
+from research_helper.sources import FoundPaper, PaperSource, merge_found
 
 from . import grounding as g
 from .review import Search
@@ -48,14 +48,6 @@ class _Index:
             ranked.append(((exact_title, exact, hits, len(title & terms)), row))
         ranked.sort(key=lambda pair: pair[0], reverse=True)
         return [r.model_copy(update={"queries": (query,)}) for _, r in ranked[:limit]]
-
-
-class FocusedArxiv(ArxivSource):
-    def search(self, query: str, limit: int) -> list[FoundPaper]:
-        # A single identifier should also find older papers where it occurs only in the abstract.
-        if re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9+._-]{1,60}", query):
-            return self._search(f'ti:"{query}" OR abs:"{query}"', query, limit)
-        return super().search(query, limit)
 
 
 class LeanSearch(Search):

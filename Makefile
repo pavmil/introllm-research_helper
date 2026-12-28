@@ -33,7 +33,7 @@ ui: ## Запустить Gradio-интерфейс на http://127.0.0.1:7860
 	$(UV) run python -m research_helper.ui
 
 web: ## Запустить FastAPI и веб-интерфейс на http://127.0.0.1:8080
-	$(UV) run --group web uvicorn research_helper.web.app:create_app --factory --port 8080
+	$(UV) run --group web $(if $(and $(filter openrouter,$(SCISTORM_LLM_MODE)),$(wildcard .env)),--env-file .env) uvicorn research_helper.web.app:create_app --factory --port 8080
 
 providers-install: ## Поставить внешние системы (STORM, PaperQA2, OpenScholar); P="storm paperqa" — выборочно
 	scripts/providers.sh install $(P)

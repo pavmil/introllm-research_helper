@@ -139,6 +139,7 @@ def totals(traces: Sequence[TraceRecord]) -> Totals:
     spans = [span for trace in traces for span in trace.spans]
     calls = [span for trace in traces for span in _token_spans(trace)]
     tools = [span for span in spans if _operation(span) == "execute_tool"]
+    metered = [*calls, *(span for span in tools if "scistorm.llm_calls" in span.attributes)]
     evals = Counter(
         str(span.attributes["scistorm.eval.label"])
         for span in spans
@@ -163,10 +164,13 @@ def totals(traces: Sequence[TraceRecord]) -> Totals:
                 }
             )
         ),
-        input_tokens=_sum(calls, "gen_ai.usage.input_tokens"),
-        output_tokens=_sum(calls, "gen_ai.usage.output_tokens"),
+        input_tokens=_sum(metered, "gen_ai.usage.input_tokens"),
+        output_tokens=_sum(metered, "gen_ai.usage.output_tokens"),
         cost_usd=_sum([*calls, *tools], "scistorm.cost_usd"),
-        incomplete_cost=any(_number(s, "scistorm.cost_usd") is None for s in [*calls, *tools]),
+        incomplete_cost=any(
+            _number(s, "scistorm.cost_usd") is None or s.attributes.get("scistorm.incomplete_cost")
+            for s in [*calls, *tools]
+        ),
         seconds=sum(t.root.seconds or 0 for t in traces) if traces else None,
         evaluations=dict(evals),
     )

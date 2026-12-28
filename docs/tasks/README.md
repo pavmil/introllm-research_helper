@@ -46,6 +46,11 @@
 | [T-0023](0023-perspective-hints.md) | Пояснить перспективы и вопросы в настройках | agent | done |
 | [T-0024](0024-web-planning-fields.md) | Убрать параметры планирования из веб-формы | agent | done |
 | [T-0027](0027-mac-quality.md) | Подготовить Fast Quality для Mac | agent | done |
+| [T-0028](0028-web-fast-quality.md) | Подключить Fast Quality к веб-приложению | agent | done |
+| [T-0029](0029-openrouter-providers.md) | Подключить внешние системы к Fast Quality через OpenRouter | agent | done |
+| [T-0030](0030-compose-providers.md) | Запускать веб-приложение и три сервиса через Compose | agent | done |
+| [T-0031](0031-web-provider-selection.md) | Выбирать внешние системы в веб-форме | agent | done |
+| [T-0032](0032-short-web-launch-guide.md) | Сократить инструкцию запуска веб-приложения | agent | done |
 
 Задачи людей на неделю 1 — в [плане недели](../plans/week-01.md):
 - ключ S2;

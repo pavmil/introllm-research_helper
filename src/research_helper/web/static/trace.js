@@ -4,6 +4,9 @@ const statuses = {
   running: 'Выполняется', complete: 'Завершён', error: 'Ошибка', partial: 'Остановлен',
 };
 const roles = {
+  fast_plan: 'План исследования', fast_extract: 'Извлечение утверждений',
+  fast_verify: 'Проверка цитат', fast_scope: 'Проверка условий',
+  fast_recovery: 'Дополнительное извлечение',
   plan: 'План исследования', methods: 'Поисковые запросы по методам',
   expert: 'Извлечение утверждений', expert_coverage: 'Проверка покрытия',
   verify: 'Проверка цитаты', verify_scope: 'Проверка условий',

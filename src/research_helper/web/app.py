@@ -7,21 +7,28 @@ import sqlite3
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from hashlib import sha256
+from html import escape
 from os import getenv
 from pathlib import Path
 from secrets import token_hex
 from typing import Annotated, Any
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
-from fastapi.responses import FileResponse
+from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from markdown_it import MarkdownIt
 
+from research_helper.agents.pipeline import ResearchResult
 from research_helper.config import load_budget, load_models_config
 from research_helper.providers.base import EXTERNAL_PROVIDERS
 from research_helper.telemetry.history import TraceHistory, summarize, totals
 from research_helper.telemetry.tracing import TraceRecord
-from research_helper.ui.backend import UI_BUDGET_PROFILE, UIBackend, backend_from_config
+from research_helper.ui.backend import (
+    UI_BUDGET_PROFILE,
+    QualityResult,
+    UIBackend,
+    web_backend_from_config,
+)
 from research_helper.web.runs import QueueBusy, RunInput, RunQueue
 
 _STATIC = Path(__file__).with_name("static")
@@ -45,8 +52,22 @@ def _backend() -> UIBackend:
             updates["ollama_verifier"] = config.ollama_verifier.model_copy(
                 update={"base_url": endpoint}
             )
-    return backend_from_config(
+    return web_backend_from_config(
         config.model_copy(update=updates), load_budget(UI_BUDGET_PROFILE), TraceHistory()
+    )
+
+
+def _report_html(result: ResearchResult) -> str:
+    report = str(_MARKDOWN.render(result.report_markdown))
+    if not isinstance(result, QualityResult):
+        return report
+    before = result.before
+    ids = escape(" ".join(before.cited_claim_ids))
+    return (
+        report
+        + '<details class="first-report"><summary>Отчёт до дополнительной проверки</summary>'
+        + f'<section data-first-claims="{ids}">{_MARKDOWN.render(before.report_markdown)}</section>'
+        + "</details>"
     )
 
 
@@ -82,6 +103,7 @@ def _trace_heading(trace: TraceRecord) -> dict[str, Any]:
 
 def create_app(backend: UIBackend | None = None) -> FastAPI:
     """Create the web app, allowing an offline pipeline to be injected for tests."""
+    use_providers = backend is None and getenv("SCISTORM_LLM_MODE") == "openrouter"
     backend = _backend() if backend is None else backend
     history = backend.history or TraceHistory()
     queue = RunQueue(backend, history)
@@ -95,8 +117,11 @@ def create_app(backend: UIBackend | None = None) -> FastAPI:
     app.mount("/static", StaticFiles(directory=_STATIC), name="static")
 
     @app.get("/", include_in_schema=False)
-    def index(request: Request) -> FileResponse:
-        response = FileResponse(_STATIC / "index.html")
+    def index(request: Request) -> HTMLResponse:
+        page = (_STATIC / "index.html").read_text(encoding="utf-8")
+        response = HTMLResponse(
+            page.replace(" data-provider-default", " checked" if use_providers else "")
+        )
         _owner(request, response)
         return response
 
@@ -119,6 +144,8 @@ def create_app(backend: UIBackend | None = None) -> FastAPI:
 
     @app.post("/api/runs", status_code=202)
     def start(inputs: RunInput, owner: Owner) -> dict[str, str]:
+        if use_providers and "providers" not in inputs.model_fields_set:
+            inputs = inputs.model_copy(update={"providers": EXTERNAL_PROVIDERS})
         try:
             return {"id": queue.start(owner, inputs)}
         except QueueBusy as exc:
@@ -142,7 +169,7 @@ def create_app(backend: UIBackend | None = None) -> FastAPI:
                 mode="json",
                 exclude={"report_markdown", "native_answers", "verifications", "traces"},
             )
-            response["result"]["report_html"] = _MARKDOWN.render(result.report_markdown)
+            response["result"]["report_html"] = _report_html(result)
             response["result"]["provider_html"] = {
                 name: _MARKDOWN.render(answer) for name, answer in result.native_answers.items()
             }

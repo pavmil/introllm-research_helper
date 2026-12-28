@@ -17,6 +17,7 @@ from __future__ import annotations
 import argparse
 import json
 import logging
+import os
 import re
 import threading
 import time
@@ -69,6 +70,10 @@ def make_server(
                 try:
                     result = run(request)
                 except Exception as exc:  # service boundary: report the failure to the caller
+                    if os.getenv("SCISTORM_LLM_MODE") == "openrouter":
+                        logger.error("Remote run failed: %s", type(exc).__name__)
+                        self._send(HTTPStatus.INTERNAL_SERVER_ERROR, {"error": type(exc).__name__})
+                        return
                     logger.exception("run failed")
                     self._send(
                         HTTPStatus.INTERNAL_SERVER_ERROR, {"error": f"{type(exc).__name__}: {exc}"}
@@ -85,6 +90,7 @@ def make_server(
                     "answer": result.get("answer", ""),
                     "passages": result.get("passages", []),
                     "notes": result.get("notes", []),
+                    "calls": result.get("calls", []),
                     "seconds": round(seconds, 2),
                 },
             )

@@ -1,18 +1,86 @@
+x-model-env: &model-env
+  SCISTORM_LLM_MODE: ${SCISTORM_LLM_MODE:-local}
+  OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+
+x-provider: &provider
+  extra_hosts:
+    - "host.docker.internal:host-gateway"
+  healthcheck:
+    test:
+      - CMD
+      - python
+      - -c
+      - "import os, urllib.request; urllib.request.urlopen('http://127.0.0.1:' + os.environ['PROVIDER_PORT'] + '/health', timeout=2).close()"
+    interval: 10s
+    timeout: 3s
+    retries: 6
+    start_period: 30m
+    start_interval: 5s
+
 services:
   web:
     build: .
     ports:
       - "127.0.0.1:${SCISTORM_PORT:-8080}:8080"
     environment:
+      <<: *model-env
       SCISTORM_OLLAMA_URL: ${SCISTORM_OLLAMA_URL:-http://host.docker.internal:11434}
-      SCISTORM_STORM_URL: ${SCISTORM_STORM_URL:-http://host.docker.internal:8701}
-      SCISTORM_PAPERQA_URL: ${SCISTORM_PAPERQA_URL:-http://host.docker.internal:8702}
-      SCISTORM_OPENSCHOLAR_URL: ${SCISTORM_OPENSCHOLAR_URL:-http://host.docker.internal:8703}
-      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+      SCISTORM_STORM_URL: ${SCISTORM_STORM_URL:-http://storm:8701}
+      SCISTORM_PAPERQA_URL: ${SCISTORM_PAPERQA_URL:-http://paperqa:8702}
+      SCISTORM_OPENSCHOLAR_URL: ${SCISTORM_OPENSCHOLAR_URL:-http://openscholar:8703}
     extra_hosts:
       - "host.docker.internal:host-gateway"
+    depends_on:
+      storm:
+        condition: service_healthy
+      paperqa:
+        condition: service_healthy
+      openscholar:
+        condition: service_healthy
     volumes:
       - traces:/app/data
 
+  storm:
+    <<: *provider
+    build:
+      context: ./baselines
+      target: storm
+      args:
+        PROVIDER: storm
+    environment:
+      <<: *model-env
+      PROVIDER_PORT: "8701"
+    volumes:
+      - storm_cache:/cache
+
+  paperqa:
+    <<: *provider
+    build:
+      context: ./baselines
+      target: paperqa
+      args:
+        PROVIDER: paperqa
+    environment:
+      <<: *model-env
+      PROVIDER_PORT: "8702"
+    volumes:
+      - paperqa_cache:/cache
+
+  openscholar:
+    <<: *provider
+    build:
+      context: ./baselines
+      target: openscholar
+      args:
+        PROVIDER: openscholar
+    environment:
+      <<: *model-env
+      PROVIDER_PORT: "8703"
+    volumes:
+      - openscholar_cache:/cache
+
 volumes:
   traces:
+  storm_cache:
+  paperqa_cache:
+  openscholar_cache:

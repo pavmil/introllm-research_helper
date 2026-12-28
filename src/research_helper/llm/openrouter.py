@@ -17,7 +17,8 @@ from research_helper.errors import SourceError
 from research_helper.llm.client import ChatMessage, StructuredLLM, _RawReply
 from research_helper.telemetry.tracing import observe
 
-_API_URL = "https://openrouter.ai/api/v1/chat/completions"
+OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
+_API_URL = f"{OPENROUTER_BASE_URL}/chat/completions"
 
 
 class OpenRouterClient(StructuredLLM):
