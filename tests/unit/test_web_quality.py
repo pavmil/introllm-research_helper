@@ -7,7 +7,7 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
-from research_helper.agents.fast.review import FocusedArxiv
+from research_helper.agents.fast.search import FocusedArxiv
 from research_helper.llm.fake import ScriptedLLM
 from research_helper.schemas.ledger import Paper
 from research_helper.sources import FoundPaper, OpenAlexSource
@@ -16,9 +16,10 @@ from research_helper.ui import backend
 from research_helper.web import app
 
 
-def _run(client: TestClient, max_papers: int) -> dict[str, Any]:
+def _run(client: TestClient, max_papers: int, model: str = "") -> dict[str, Any]:
     response = client.post(
-        "/api/runs", json={"question": "Как работает Lumen?", "max_papers": max_papers}
+        "/api/runs",
+        json={"question": "Как работает Lumen?", "max_papers": max_papers, "model": model},
     )
     assert response.status_code == 202
     run_id = response.json()["id"]
@@ -167,3 +168,27 @@ def test_web_quality_can_respond_without_search(
     assert heading in result["report_html"]
     assert result["papers"] == []
     assert len(writer.calls) == 1
+
+
+def test_local_balanced_uses_small_writer_and_separate_verifier(
+    offline: None,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("SCISTORM_LLM_MODE", "local")
+    writer = ScriptedLLM(
+        {"plan": [{"names": [], "aspects": [], "extra": "", "clarify": "Which edition?"}]},
+        model="qwen3:8b",
+    )
+    judge = ScriptedLLM({}, model="gpt-oss:20b")
+    clients = {writer.model: writer, judge.model: judge}
+    monkeypatch.setattr(backend, "_llm_client", lambda cfg, settings, *_: clients[settings.model])
+    with TestClient(app.create_app()) as client:
+        page = client.get("/").text
+        assert '<option value="">Quality</option>' in page
+        assert '<option value="qwen3:8b">Balanced' in page
+        result = _run(client, 4, model="qwen3:8b")["result"]
+    assert result["model"] == writer.model
+    assert result["verifier_model"] == judge.model
+    assert "Which edition?" in result["report_html"]
+    assert len(writer.calls) == 1
+    assert not judge.calls

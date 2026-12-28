@@ -14,12 +14,12 @@ from pathlib import Path
 
 import yaml
 
+from research_helper.agents.fast.search import Search
 from research_helper.config import OllamaSettings
 from research_helper.sources import FoundPaper, PaperSource
 from research_helper.sources.arxiv import ArxivSource
 
 from . import runner
-from .review import Search
 
 
 class _ArxivSearch(Search):

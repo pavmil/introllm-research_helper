@@ -8,11 +8,11 @@ from zipfile import ZipFile
 
 import pytest
 from experiments.fast import runner
-from experiments.fast.grounding import preserves_quantities
-from experiments.fast.lean_search import FocusedArxiv
 from experiments.fast.mac_report import package
-from experiments.fast.review import QualitySearch, Search, review
 
+from research_helper.agents.fast.grounding import preserves_quantities
+from research_helper.agents.fast.review import review
+from research_helper.agents.fast.search import FocusedArxiv, QualitySearch, Search
 from research_helper.agents.pipeline import ResearchResult, ResearchSettings
 from research_helper.config import OllamaSettings
 from research_helper.controller import LoopGuard

@@ -5,10 +5,11 @@ from typing import Any
 
 import httpx
 import pytest
-from experiments.fast import grounding as g
-from experiments.fast.review import Search, review
-from experiments.fast.runner import PROFILES
 
+from research_helper.agents.fast import grounding as g
+from research_helper.agents.fast.profiles import PROFILES
+from research_helper.agents.fast.review import review
+from research_helper.agents.fast.search import Search
 from research_helper.agents.schemas import CoverageTarget
 from research_helper.controller import Budget, LoopGuard
 from research_helper.errors import SourceError

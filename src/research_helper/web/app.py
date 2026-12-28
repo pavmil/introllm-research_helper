@@ -18,6 +18,7 @@ from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from markdown_it import MarkdownIt
 
+from research_helper.agents.fast.profiles import BALANCED_MODEL
 from research_helper.agents.pipeline import ResearchResult
 from research_helper.config import load_budget, load_models_config
 from research_helper.providers.base import EXTERNAL_PROVIDERS
@@ -119,6 +120,11 @@ def create_app(backend: UIBackend | None = None) -> FastAPI:
     @app.get("/", include_in_schema=False)
     def index(request: Request) -> HTMLResponse:
         page = (_STATIC / "index.html").read_text(encoding="utf-8")
+        if use_providers:
+            page = page.replace('<select id="profile">', '<select id="profile" disabled>')
+        else:
+            option = f'<option value="{escape(BALANCED_MODEL)}">Balanced · быстрый</option>'
+            page = page.replace("<!-- balanced-option -->", option)
         response = HTMLResponse(
             page.replace(" data-provider-default", " checked" if use_providers else "")
         )

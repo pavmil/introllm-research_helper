@@ -51,6 +51,7 @@
 | [T-0030](0030-compose-providers.md) | Запускать веб-приложение и три сервиса через Compose | agent | done |
 | [T-0031](0031-web-provider-selection.md) | Выбирать внешние системы в веб-форме | agent | done |
 | [T-0032](0032-short-web-launch-guide.md) | Сократить инструкцию запуска веб-приложения | agent | done |
+| [T-0033](0033-submission.md) | Подготовить SciStorm к сдаче | agent | done |
 
 Задачи людей на неделю 1 — в [плане недели](../plans/week-01.md):
 - ключ S2;

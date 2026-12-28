@@ -55,6 +55,7 @@ async function restore(t, responses) {
 test('new runs send the selected services, including an explicit empty list', async (t) => {
   const app = await restore(t, [404]);
   const submitted = [];
+  const models = [];
   let state = 'running';
   const options = app.element('provider-options');
   const checkboxes = ['storm', 'paperqa', 'openscholar'].map(value => ({ value, checked: true }));
@@ -67,6 +68,7 @@ test('new runs send the selected services, including an explicit empty list', as
   t.mock.method(globalThis, 'fetch', async (url, request) => {
     if (url === '/api/runs') {
       submitted.push(JSON.parse(request.body).providers);
+      models.push(JSON.parse(request.body).model);
       return Response.json({ id: 'new' }, { status: 202 });
     }
     return Response.json({ state });
@@ -76,16 +78,20 @@ test('new runs send the selected services, including an explicit empty list', as
     await new Promise(resolve => setImmediate(resolve));
     assert.equal(options.disabled, true);
   };
+  app.element('profile').value = 'qwen3:8b';
   checkboxes[1].checked = false;
   await submit();
   state = 'failed';
   await app.tick(900);
   assert.equal(options.disabled, false);
   assert.equal(submitted.length, 1);
+  assert.equal(app.element('profile').disabled, false);
+  app.element('profile').value = '';
   for (const input of checkboxes) input.checked = false;
   state = 'running';
   await submit();
   assert.deepEqual(submitted, [['storm', 'openscholar'], []]);
+  assert.deepEqual(models, ['qwen3:8b', '']);
 });
 
 test('persistent HTTP 500 stops after three retries and manual recovery checks the same run', async (t) => {

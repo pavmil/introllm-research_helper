@@ -34,7 +34,11 @@ experiments/**/cache/
 .idea/
 .vscode/
 
-# Local Mac run and handoff
+# Local batch outputs and handoff
+/experiments/fast_balanced/
+/experiments/mac_quality_inputs/
+/experiments/mac_quality_providers/
+/experiments/mac_quality_providers.zip
 /experiments/mac_quality/
 /experiments/mac_quality.zip
 /experiments/mac_quality.zip.tmp

@@ -3,8 +3,9 @@
 from typing import Any
 
 import pytest
-from experiments.fast.review import Search, review
 
+from research_helper.agents.fast.review import review
+from research_helper.agents.fast.search import Search
 from research_helper.controller import Budget, LoopGuard
 from research_helper.errors import SourceError
 from research_helper.llm.fake import ScriptedLLM

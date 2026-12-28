@@ -6,8 +6,8 @@
   <meta name="theme-color" content="#f6f7f4">
   <title>SciStorm</title>
   <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="/static/app.css?v=20261228-2">
-  <script type="module" src="/static/app.js?v=20261228-2"></script>
+  <link rel="stylesheet" href="/static/app.css?v=20261228-3">
+  <script type="module" src="/static/app.js?v=20261228-3"></script>
 </head>
 <body>
   <header class="topbar">
@@ -31,6 +31,12 @@
           <textarea id="question" name="question" maxlength="8000" required rows="3" placeholder="Например, когда RAG выигрывает у длинного контекста?"></textarea>
           <div class="form-actions">
             <button type="submit" id="run-submit" class="primary"><span id="submit-label">Исследовать</span> <span class="submit-arrow" aria-hidden="true">→</span></button>
+            <label class="profile-picker">Профиль
+              <select id="profile">
+                <option value="">Quality</option>
+                <!-- balanced-option -->
+              </select>
+            </label>
             <label class="paper-count">Статей<input type="number" id="papers" value="8" min="1" max="30" required></label>
             <label class="toggle"><input type="checkbox" id="journal-toggle"><span>Показывать журнал</span></label>
             <a class="jump" id="jump-result" href="#run-area" hidden>К результатам ↓</a>

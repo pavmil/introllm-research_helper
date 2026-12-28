@@ -7,11 +7,11 @@ import logging
 import time
 from pathlib import Path
 
-from research_helper.agents.fast.review import FocusedArxiv as FocusedArxiv
-from research_helper.sources import FoundPaper, PaperSource, merge_found
+from experiments.fast import runner
 
-from . import grounding as g
-from .review import Search
+from research_helper.agents.fast import grounding as g
+from research_helper.agents.fast.search import QualitySearch
+from research_helper.sources import FoundPaper, PaperSource, merge_found
 
 
 def corpus(roots: list[Path]) -> list[FoundPaper]:
@@ -50,8 +50,8 @@ class _Index:
         return [r.model_copy(update={"queries": (query,)}) for _, r in ranked[:limit]]
 
 
-class LeanSearch(Search):
-    compact = True
+class FrozenArxiv(QualitySearch):
+    """Replay the arXiv subset of a historical corpus with the current verifier."""
 
     def __init__(self, source: PaperSource, papers: list[FoundPaper]) -> None:
         super().__init__([source])
@@ -85,3 +85,15 @@ class LeanSearch(Search):
             rows.extend(merge_found([*hits, *local]))
             logging.info("arXiv · API/cache %d · local %d", len(hits), len(local))
         return merge_found(rows), list(dict.fromkeys(errors))
+
+
+def _reserve(root: Path, now: float, deadline: float) -> int:
+    if now >= deadline - runner.RESERVE:
+        raise SystemExit("Time limit reached")
+    for number in (1, 2):
+        file = root / f"attempt-{number}.json"
+        if not file.exists():
+            with file.open("x") as stream:
+                json.dump({"start": now, "deadline": deadline}, stream)
+            return number
+    raise SystemExit("Both attempts already used")

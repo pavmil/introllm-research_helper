@@ -31,7 +31,7 @@ class OllamaSettings(BaseModel):
 
 
 class ModelsConfig(BaseModel):
-    """The parts of ``configs/models.yaml`` that code reads; ``roles`` is not used yet."""
+    """Model endpoints, verifier settings and external evidence providers."""
 
     model_config = ConfigDict(frozen=True, extra="ignore")
 

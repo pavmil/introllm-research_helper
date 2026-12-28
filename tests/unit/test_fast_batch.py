@@ -101,7 +101,8 @@ def test_continuation_worker_only_uses_arxiv(monkeypatch: pytest.MonkeyPatch) ->
     from multiprocessing import Pipe
 
     from experiments.fast import continuation
-    from experiments.fast.review import Search
+
+    from research_helper.agents.fast.search import Search
 
     names: list[str] = []
 

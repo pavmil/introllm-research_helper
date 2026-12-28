@@ -9,7 +9,7 @@ import pytest
 import respx
 from experiments.fast import runner
 
-from research_helper.config import ModelsConfig, OllamaSettings
+from research_helper.config import ModelsConfig, OllamaSettings, load_models_config
 
 TAGS = "http://localhost:11434/api/tags"
 SMALL = "qwen3:8b"
@@ -19,7 +19,7 @@ JUDGE = "gpt-oss:20b"
 
 @pytest.mark.parametrize(
     ("profile", "writer", "judge"),
-    [("lite", SMALL, SMALL), ("balanced", SMALL, JUDGE), ("quality", LARGE, JUDGE)],
+    [("balanced", SMALL, JUDGE), ("quality", LARGE, JUDGE)],
 )
 def test_selected_models_only(profile: str, writer: str, judge: str) -> None:
     models = [{"name": tag, "digest": f"hash-{tag}"} for tag in {writer, judge}]
@@ -30,10 +30,8 @@ def test_selected_models_only(profile: str, writer: str, judge: str) -> None:
     assert (first.model, second.model) == (writer, judge)
     assert digests == {tag: f"hash-{tag}" for tag in {writer, judge}}
     assert first.think is False
-    if profile == "lite":
-        assert first is second
-    else:
-        assert second.think == "low"
+    assert first is not second
+    assert second.think == "low"
 
 
 def test_no_fallback_to_downloaded_27b_if_8b_is_missing() -> None:
@@ -48,15 +46,17 @@ def test_no_fallback_to_downloaded_27b_if_8b_is_missing() -> None:
             runner.models()
 
 
-def test_local_only_and_lite_needs_no_verifier(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("profile", ["quality", "balanced"])
+def test_local_only_and_verifier_required(monkeypatch: pytest.MonkeyPatch, profile: str) -> None:
     monkeypatch.setattr(runner, "load_models_config", lambda: ModelsConfig())
-    assert runner._settings("lite")[0] == runner._settings("lite")[1]
     with pytest.raises(SystemExit, match="ollama_verifier"):
-        runner._settings("balanced")
-    remote = ModelsConfig(ollama=OllamaSettings(base_url="https://invalid.example"))
+        runner._settings(profile)
+    remote = ModelsConfig(
+        ollama=OllamaSettings(base_url="https://invalid.example"), ollama_verifier=OllamaSettings()
+    )
     monkeypatch.setattr(runner, "load_models_config", lambda: remote)
     with pytest.raises(SystemExit, match="Local Ollama only"):
-        runner.models("lite")
+        runner.models(profile)
 
 
 def test_offline_error_is_actionable() -> None:
@@ -84,10 +84,10 @@ def test_status_isolated_and_offline(monkeypatch: pytest.MonkeyPatch) -> None:
         return set()
 
     monkeypatch.setattr(runner, "completed", done)
-    for args in ([], ["--profile", "lite"], ["--profile", "quality"]):
+    for args in ([], ["--profile", "balanced"], ["--profile", "quality"]):
         monkeypatch.setattr(sys, "argv", ["fast", "--status", *args])
         runner.main()
-    assert paths == [f"{runner.ROOT.name}_balanced", f"{runner.ROOT.name}_lite", "mac_quality"]
+    assert paths == ["fast_balanced", "fast_balanced", "mac_quality"]
 
 
 def test_question_defaults_to_balanced(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -105,3 +105,47 @@ def test_question_defaults_to_balanced(monkeypatch: pytest.MonkeyPatch) -> None:
         )
         runner.main()
     assert settings == [SMALL, JUDGE]
+
+
+@pytest.mark.parametrize("profile", ["lite", "lean", "unknown"])
+def test_retired_profiles_rejected_before_io(monkeypatch: pytest.MonkeyPatch, profile: str) -> None:
+    assert set(runner.PROFILES) == set(runner.OUTPUTS) == {"balanced", "quality"}
+    monkeypatch.setattr(sys, "argv", ["fast", "--status", "--profile", profile])
+    monkeypatch.setattr(runner, "inputs", lambda *_: pytest.fail("Unexpected file access"))
+    with pytest.raises(SystemExit) as error:
+        runner.main()
+    assert error.value.code == 2
+
+
+def test_archived_directory_is_read_only(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    marker = tmp_path / "lean.json"
+    marker.write_text("unchanged")
+    monkeypatch.setattr(sys, "argv", ["fast", "--batch", "--output", str(tmp_path)])
+    monkeypatch.setattr(runner, "models", lambda *_: pytest.fail("Unexpected Ollama access"))
+    with pytest.raises(SystemExit, match="Archived Lean"):
+        runner.main()
+    assert marker.read_text() == "unchanged"
+    assert list(tmp_path.iterdir()) == [marker]
+
+
+def test_quality_matches_web_defaults() -> None:
+    config = load_models_config()
+    assert config.ollama_verifier is not None
+    assert runner.PROFILES["quality"] == (config.ollama.model, config.ollama_verifier.model)
+
+
+def test_manifest_records_real_revision_and_prevents_mixing(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import yaml
+
+    writer, judge = runner._settings("quality")
+    monkeypatch.setattr(runner, "_revision", lambda: "revision-a")
+    runner.manifest(tmp_path, 10, writer, judge, {})
+    manifest = yaml.safe_load((tmp_path / "config.yaml").read_text())
+    assert manifest["base_commit"] == "revision-a"
+    assert "configs/models.yaml" in manifest["code"]
+    monkeypatch.setattr(runner, "_revision", lambda: "revision-b")
+    with pytest.raises(SystemExit, match="Run inputs changed"):
+        runner.manifest(tmp_path, 15, writer, judge, {})

@@ -1,25 +1,5 @@
-# Роли → модели (design-doc §5.4, §7).
-# Правило: в одном сравнении все системы используют одинаковые модели на одинаковых ролях,
-# а судья для оценки — модель другого семейства (design-doc §8.5).
-#
-# Код загружает `ollama`, `ollama_verifier`, `openrouter_models` и `providers`. Блоки `roles` и `verifier`
-# зарезервированы для ролей из design-doc.
-
-roles:
-  scope: null
-  discovery: null
-  screener: null
-  asker: null
-  expert: null
-  consolidator: null
-  gap_critic: null
-  writer: null
-  eval_judge: null   # другое семейство, чем writer и verifier
-
-verifier:
-  model: null        # NLI-модель (DeBERTa-класс), см. design-doc §7
-
-# Локальная модель для планирования, экспертов и отчёта (ADR-0006).
+# Генератор по умолчанию для веб-формы SciStorm и сервисы поиска.
+# Для Balanced тег генератора задаётся в agents/fast/profiles.py.
 ollama:
   base_url: http://localhost:11434
   model: qwen3.8:27b-q4_K_M

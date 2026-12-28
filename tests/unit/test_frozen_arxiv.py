@@ -3,9 +3,9 @@
 from pathlib import Path
 
 import pytest
-from experiments.fast.lean_search import LeanSearch, corpus
-from experiments.fast.review import review
+from experiments.archive.arxiv import FrozenArxiv, corpus
 
+from research_helper.agents.fast.review import review
 from research_helper.controller import LoopGuard
 from research_helper.errors import SourceError
 from research_helper.llm.fake import ScriptedLLM
@@ -50,7 +50,7 @@ def test_decision_skips_even_if_planner_emits_aspects(action: str, reply: str) -
     }
     writer = ScriptedLLM({"plan": [decision]}, model="writer")
     judge = ScriptedLLM({}, model="judge")
-    _, result, reached = review("A request", writer, judge, LeanSearch(offline, []), LoopGuard())
+    _, result, reached = review("A request", writer, judge, FrozenArxiv(offline, []), LoopGuard())
     assert not reached
     assert reply in result.report_markdown
     assert not result.cited_claim_ids
@@ -72,7 +72,7 @@ def test_frozen_corpus_discards_old_queries_and_excludes_other_providers(tmp_pat
 
 def test_catalogue_survives_outage_and_preserves_warning() -> None:
     source = Offline()
-    search = LeanSearch(source, [article()])
+    search = FrozenArxiv(source, [article()])
     rows, errors = search.fetch(source, ["Sunset"], 5)
     assert rows[0].queries == ("Sunset",)
     assert not errors
@@ -101,7 +101,7 @@ def test_compact_references_resolve_and_reused_evidence_does_not_trigger_critic(
         model="j",
     )
     before, after, _ = review(
-        "What is Sunset?", llm, judge, LeanSearch(Offline(), [article()]), LoopGuard()
+        "What is Sunset?", llm, judge, FrozenArxiv(Offline(), [article()]), LoopGuard()
     )
     assert before.cited_claim_ids == after.cited_claim_ids == ["C1"]
     assert after.claims[0].span_ids == (after.evidence[0].span_id,)
@@ -111,7 +111,7 @@ def test_compact_references_resolve_and_reused_evidence_does_not_trigger_critic(
 
 
 def test_deadline_and_max_two_attempts_persist(tmp_path: Path) -> None:
-    from experiments.fast.lean import _reserve
+    from experiments.archive.arxiv import _reserve
 
     with pytest.raises(SystemExit, match="Time limit"):
         _reserve(tmp_path, 930, 1000)

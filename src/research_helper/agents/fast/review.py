@@ -3,18 +3,13 @@
 from __future__ import annotations
 
 import json
-import logging
-import re
 import time
 from collections import Counter
-from collections.abc import Callable, Mapping, Sequence
-from concurrent.futures import ThreadPoolExecutor
-from contextvars import copy_context
+from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from itertools import zip_longest
 from typing import Literal
 
-import httpx
 from pydantic import BaseModel, Field
 
 from research_helper.agents import pipeline as p
@@ -30,25 +25,21 @@ from research_helper.errors import AgentHaltError, LLMOutputError, SourceError
 from research_helper.llm.client import LLMClient
 from research_helper.llm.prompts import load_prompt
 from research_helper.llm.schema import wire_schema
-from research_helper.providers.base import EvidenceProvider, abstract_spans, unique_spans
+from research_helper.providers.base import abstract_spans, unique_spans
 from research_helper.schemas.ledger import Claim, ModelRef, Verification, VerificationLabel
-from research_helper.sources.arxiv import ArxivSource
 from research_helper.sources.base import (
     FoundPaper,
-    PaperSource,
     dedupe_key,
     merge_found,
     normalize_title,
-    rank_papers,
 )
 from research_helper.telemetry.tracing import observe
 
 from . import grounding as g
+from .search import EXTRA_PAPERS, Search
 
 PLAN = load_prompt("fast/plan.v2")
 EXTRACT = load_prompt("fast/extract.v2")
-LEAN_PLAN = load_prompt("fast/plan.v3")
-LEAN_EXTRACT = load_prompt("fast/extract.v3")
 QUALITY_PLAN = load_prompt("fast/plan.v4")
 QUALITY_EXTRACT = load_prompt("fast/extract.v4")
 QUALITY_VERIFY = load_prompt("fast/verify.v3")
@@ -57,8 +48,6 @@ VERIFY = load_prompt("fast/verify.v2")
 SCOPE = load_prompt("fast/scope.v2")
 # Keep room for structured output and reasoning in the 4096-token verifier window.
 BATCH_BYTES = 6400
-FIRST_PAPERS = 6
-EXTRA_PAPERS = 2
 RECOVERY = 65  # Do not begin optional recovery close to the question deadline.
 
 
@@ -87,7 +76,6 @@ class _FastRun(p._Run):
     names: list[str] = field(default_factory=list)
     clarification: str = ""
     quality: bool = False
-    compact: bool = False
     insufficient: bool = False
     shown: set[str] = field(default_factory=set)
     rejected: list[str] = field(default_factory=list)
@@ -120,103 +108,6 @@ class Audit(BaseModel):
 
 class Audits(BaseModel):
     audits: list[Audit] = Field(max_length=4)
-
-
-class Search:
-    """One sequential queue per source. Reuse successful responses within the batch."""
-
-    quality = False
-    compact = False
-    settings = p.ResearchSettings(
-        max_evidence_chars=8500, max_papers=FIRST_PAPERS + EXTRA_PAPERS, results_per_query=12
-    )
-
-    def __init__(self, sources: Sequence[PaperSource]) -> None:
-        self.sources = sources
-        self.providers: Mapping[str, EvidenceProvider] = {}
-        self.resume_at: dict[str, float] = {}
-        self.cache: dict[tuple[str, str, int], list[FoundPaper]] = {}
-
-    def fetch(
-        self, source: PaperSource, queries: list[str], limit: int
-    ) -> tuple[list[FoundPaper], list[str]]:
-        hits: list[FoundPaper] = []
-        errors = []
-        for query in queries:
-            key = source.name, query, limit
-            try:
-                if key not in self.cache:
-                    if time.monotonic() < self.resume_at.get(source.name, 0):
-                        errors.append(f"{source.name}: cooldown")
-                        continue
-                    with observe("execute_tool", f"search.{source.name}") as span:
-                        rows = source.search(query, limit)
-                        span.set_attribute(
-                            "scistorm.output_ids", tuple(row.paper.paper_id for row in rows)
-                        )
-                    if rows:
-                        self.cache[key] = rows
-                hits.extend(self.cache.get(key, []))
-            except SourceError as exc:
-                cause = exc.__cause__
-                detail = type(cause or exc).__name__
-                if isinstance(cause, httpx.HTTPStatusError):
-                    status = cause.response.status_code
-                    detail = f"HTTP {status}"
-                    if status in {401, 403, 429} or status >= 500:
-                        retry = cause.response.headers.get("Retry-After", "")
-                        delay = int(retry) if retry.isdecimal() and len(retry) <= 8 else 60
-                        self.resume_at[source.name] = time.monotonic() + max(60, delay)
-                        logging.warning(
-                            "%s HTTP %d, pause %ds", source.name, status, max(60, delay)
-                        )
-                errors.append(f"{source.name}: {detail}")
-                break
-        return hits, errors
-
-    def find(self, run: _FastRun, queries: list[str]) -> list[FoundPaper]:
-        fresh = []
-        for query in queries:
-            key = normalize_title(query)
-            if key and key not in run.searched:
-                run.searched.add(key)
-                fresh.append(query)
-        if not fresh:
-            return []
-        for source in self.sources:
-            for query in fresh:
-                run.guard.check_step("search", {"source": source.name, "query": query})
-                run.say(f"Ищу в {source.name}: «{query}»")
-        hits = []
-        with ThreadPoolExecutor(max_workers=2) as pool:
-            jobs = [
-                pool.submit(
-                    copy_context().run, self.fetch, s, fresh, run.settings.results_per_query
-                )
-                for s in self.sources
-            ]
-            for job in jobs:
-                rows, errors = job.result()
-                hits.extend(rows)
-                for error in dict.fromkeys(errors):
-                    if error not in run.result.warnings:
-                        run.warn(error)
-        return rank_papers(merge_found(hits), run.question)
-
-
-class FocusedArxiv(ArxivSource):
-    def search(self, query: str, limit: int) -> list[FoundPaper]:
-        # A single identifier should also find older papers where it occurs only in the abstract.
-        if re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9+._-]{1,60}", query):
-            return self._search(f'ti:"{query}" OR abs:"{query}"', query, limit)
-        return super().search(query, limit)
-
-
-class QualitySearch(Search):
-    """Use the compact evidence path with independent live sources."""
-
-    quality = True
-    compact = True
 
 
 def _add(run: _FastRun, papers: list[FoundPaper], maximum: int) -> None:
@@ -275,13 +166,13 @@ def _extract(run: _FastRun, targets: list[int], *, retry: bool) -> tuple[list[Cl
     if (
         retry
         and ids <= run.shown
-        and (run.compact or (not run.rejected and not (cited and unused)))
+        and (run.quality or (not run.rejected and not (cited and unused)))
     ):
         run.say("Дополнительных фрагментов нет, повторное извлечение пропущено")
         return [], []
     run.shown.update(ids)
     # Short references are local to one extraction. Only real ledger IDs leave this step.
-    aliases = {sid: f"S{i}" if run.compact else sid for i, sid in enumerate(sorted(ids), 1)}
+    aliases = {sid: f"S{i}" if run.quality else sid for i, sid in enumerate(sorted(ids), 1)}
     original = {value: key for key, value in aliases.items()}
     lines = []
     for pid, header in headers.items():
@@ -299,7 +190,7 @@ def _extract(run: _FastRun, targets: list[int], *, retry: bool) -> tuple[list[Cl
     reply = p._llm_step(
         run,
         "fast_recovery" if retry else "fast_extract",
-        QUALITY_EXTRACT if run.quality else LEAN_EXTRACT if run.compact else EXTRACT,
+        QUALITY_EXTRACT if run.quality else EXTRACT,
         Findings,
         {"targets": str(targets)},
         json_schema=schema,
@@ -311,7 +202,7 @@ def _extract(run: _FastRun, targets: list[int], *, retry: bool) -> tuple[list[Cl
     )
     if retry:
         reply = reply.model_copy(update={"claims": reply.claims[:2]})
-    if run.compact:
+    if run.quality:
         resolved = [
             c.model_copy(update={"span_ids": [original[sid] for sid in c.span_ids]})
             for c in reply.claims
@@ -335,7 +226,7 @@ def _admit(run: _FastRun, reply: Findings, targets: list[int], ids: set[str]) ->
             text,
             draft.span_ids,
             None,
-            prompt=QUALITY_EXTRACT if run.quality else LEAN_EXTRACT if run.compact else EXTRACT,
+            prompt=QUALITY_EXTRACT if run.quality else EXTRACT,
         )
         if claim is None or set(claim.span_ids) != set(draft.span_ids):
             continue
@@ -481,11 +372,11 @@ def _verify(run: _FastRun, claims: list[Claim]) -> None:
 
 
 def _start(run: _FastRun, search: Search) -> tuple[str, list[int]]:
-    if run.compact:
+    if run.quality:
         decision = p._llm_step(
             run,
             "fast_plan",
-            QUALITY_PLAN if run.quality else LEAN_PLAN,
+            QUALITY_PLAN,
             _Decision,
             {"question": run.question},
             question=run.question,
@@ -559,6 +450,81 @@ def _start(run: _FastRun, search: Search) -> tuple[str, list[int]]:
     return extra, gaps
 
 
+def _snapshot(run: _FastRun, started: float) -> p.ResearchResult:
+    shadow = replace(run, result=run.result.model_copy(deep=True))
+    if run.clarification:
+        title = (
+            "Уточнение" if any("а" <= c <= "я" for c in run.question.lower()) else "Clarification"
+        )
+        if run.insufficient:
+            title = "Недостаточно данных" if title == "Уточнение" else "Insufficient information"
+        shadow.result.report_markdown = f"## {title}\n\n{run.clarification}"
+    else:
+        draft = p._coverage_draft(shadow) if run.targets else None
+        if draft and shadow.result.accepted_claims():
+            # Do not lead with the missing-data placeholder when a later aspect has evidence.
+            direct = [
+                section.text.splitlines()[0][2:]
+                for section in draft.sections
+                if section.text.startswith("- ")
+            ]
+            if direct:
+                draft = draft.model_copy(update={"tldr": " ".join(dict.fromkeys(direct[:2]))})
+        p._render(shadow, draft)
+    shadow.result.usage = run.guard.usage()
+    shadow.result.seconds = run.clock() - started
+    return shadow.result
+
+
+def _recover(
+    run: _FastRun,
+    search: Search,
+    gaps: list[int],
+    extra: str,
+    required: float,
+) -> None:
+    """Try one more retrieval for missing aspects while the budget allows it."""
+    if not gaps:
+        return
+    guard = run.guard
+    settings = run.settings
+    if guard.budget.max_wall_seconds - guard.usage().wall_seconds < required:
+        run.warn("Недостаточно времени на дополнительный поиск")
+        return
+    guard.check_step("fast_gap", {"gaps": str(gaps)})
+    focus = [run.targets[i - 1] for i in (gaps[:2] if run.quality else gaps)]
+    names = g.mentions(" ".join(t.heading for t in focus), run.names) or run.names
+    if len(run.result.papers) >= settings.max_papers:
+        extra = ""
+    # The critic can reuse the first-pass pool before asking for another network call.
+    if run.quality:
+        remaining = [row for row in run.discovery if row.paper.paper_id not in run.paper_index]
+        topics = g.terms(" ".join(t.query for t in focus))
+        candidates_local = g.relevant_papers(remaining, focus, names)
+        if names:
+            # A paper for one missing subject cannot close another subject's gap.
+            if all(any(g.mentions(r.paper.title, [n]) for r in candidates_local) for n in names):
+                extra = ""
+        elif topics and any(
+            topics <= g.terms(row.paper.title + " " + row.abstract) for row in candidates_local
+        ):
+            extra = ""
+        channel = "+".join(run.search_sources) if extra else "локальные фрагменты"
+        run.say(f"Дополнительная проверка разделов {gaps[:2]} · {channel}")
+    fresh = search.find(run, [extra]) if extra else []
+    candidates_pool = merge_found([*fresh, *run.discovery])
+    _add(
+        run,
+        g.shortlist(candidates_pool, focus, names, len(candidates_pool)),
+        settings.max_papers,
+    )
+    if guard.budget.max_wall_seconds - guard.usage().wall_seconds >= required:
+        candidates, _ = _extract(run, gaps[:2], retry=True)
+        _verify(run, candidates)
+    else:
+        run.warn("Недостаточно времени на повторное извлечение")
+
+
 def review(
     question: str,
     writer: LLMClient,
@@ -575,7 +541,6 @@ def review(
     settings = search.settings
     run = _FastRun(
         question=question.strip(),
-        compact=search.compact,
         quality=search.quality,
         search_sources=tuple(source.name for source in search.sources),
         settings=settings,
@@ -593,89 +558,20 @@ def review(
         ),
     )
 
-    def snapshot() -> p.ResearchResult:
-        shadow = replace(run, result=run.result.model_copy(deep=True))
-        if run.clarification:
-            title = (
-                "Уточнение"
-                if any("а" <= c <= "я" for c in run.question.lower())
-                else "Clarification"
-            )
-            if run.insufficient:
-                title = (
-                    "Недостаточно данных" if title == "Уточнение" else "Insufficient information"
-                )
-            shadow.result.report_markdown = f"## {title}\n\n{run.clarification}"
-        else:
-            draft = p._coverage_draft(shadow) if run.targets else None
-            if draft and shadow.result.accepted_claims():
-                # Do not lead with the missing-data placeholder when a later aspect has evidence.
-                direct = [
-                    section.text.splitlines()[0][2:]
-                    for section in draft.sections
-                    if section.text.startswith("- ")
-                ]
-                if direct:
-                    draft = draft.model_copy(update={"tldr": " ".join(dict.fromkeys(direct[:2]))})
-            p._render(shadow, draft)
-        shadow.result.usage = guard.usage()
-        shadow.result.seconds = clock() - started
-        return shadow.result
-
     before = None
     reached = False
     try:
         with observe("phase", "Первый проход"):
             extra, gaps = _start(run, search)
-        before = snapshot()
+        before = _snapshot(run, started)
         reached = not run.clarification
         run.say(f"Пробелов по результатам проверки: {len(gaps)}")
-        # Estimate a complete extra extraction and verification from this machine's first pass.
+        # Reserve enough time for a complete second extraction and verification.
         first_cost = sum(t.seconds for t in before.traces if t.step != "fast_plan")
         required = max(recovery_seconds, first_cost) if recovery_seconds else 0
-        if gaps and guard.budget.max_wall_seconds - guard.usage().wall_seconds >= required:
-            guard.check_step("fast_gap", {"gaps": str(gaps)})
-            focus = [run.targets[i - 1] for i in (gaps[:2] if run.compact else gaps)]
-            names = g.mentions(" ".join(t.heading for t in focus), run.names) or run.names
-            if len(run.result.papers) >= settings.max_papers:
-                extra = ""
-            # The critic can reuse the first-pass pool before asking for another network call.
-            if run.compact:
-                remaining = [
-                    row for row in run.discovery if row.paper.paper_id not in run.paper_index
-                ]
-                topics = g.terms(" ".join(t.query for t in focus))
-                candidates_local = g.relevant_papers(remaining, focus, names)
-                if run.quality and names:
-                    # A paper for one missing subject cannot close another subject's gap.
-                    if all(
-                        any(g.mentions(r.paper.title, [n]) for r in candidates_local) for n in names
-                    ):
-                        extra = ""
-                elif any(
-                    g.mentions(row.paper.title, names)
-                    or (topics and topics <= g.terms(row.paper.title + " " + row.abstract))
-                    for row in candidates_local
-                ):
-                    extra = ""
-                channel = "+".join(run.search_sources) if extra else "локальные фрагменты"
-                run.say(f"Дополнительная проверка разделов {gaps[:2]} · {channel}")
-            fresh = search.find(run, [extra]) if extra else []
-            candidates_pool = merge_found([*fresh, *run.discovery])
-            _add(
-                run,
-                g.shortlist(candidates_pool, focus, names, len(candidates_pool)),
-                settings.max_papers,
-            )
-            if guard.budget.max_wall_seconds - guard.usage().wall_seconds >= required:
-                candidates, _ = _extract(run, gaps[:2], retry=True)
-                _verify(run, candidates)
-            else:
-                run.warn("Недостаточно времени на повторное извлечение")
-        elif gaps:
-            run.warn("Недостаточно времени на дополнительный поиск")
+        _recover(run, search, gaps, extra, required)
     except (AgentHaltError, LLMOutputError, SourceError) as exc:
         run.result.halted = type(exc).__name__
         run.warn(f"Остановка: {run.result.halted}")
-    after = snapshot()
+    after = _snapshot(run, started)
     return before or after, after, reached

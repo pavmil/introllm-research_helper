@@ -69,6 +69,8 @@ function showRun(data) {
   const busy = busyStates.has(data.state);
   byId('run-submit').disabled = busy;
   byId('provider-options').disabled = busy;
+  const profile = byId('profile');
+  profile.disabled = busy || profile.options?.length === 1;
   byId('submit-label').textContent = busy ? 'Исследуем…' : 'Исследовать';
   byId('jump-result').hidden = false;
   const text = stateCopy[data.state] + (data.trace_saved === false ? ' Трасса не сохранилась.' : '');
@@ -138,6 +140,7 @@ async function loadRun() {
 function requestBody() {
   return {
     question: question.value.trim(),
+    model: byId('profile').value || '',
     max_papers: Number(byId('papers').value),
     providers: Array.from(byId('provider-options').querySelectorAll('input:checked'), input => input.value),
     session_id: sessionId(),

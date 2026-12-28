@@ -8,7 +8,9 @@ import hashlib
 import json
 import logging
 import multiprocessing as mp
+import shutil
 import statistics
+import subprocess
 import time
 from collections.abc import Callable
 from datetime import datetime
@@ -20,24 +22,19 @@ import httpx
 import yaml
 from pydantic import BaseModel
 
-from research_helper.agents.fast.review import RECOVERY
+from research_helper.agents.fast.profiles import PROFILES as PROFILES
+from research_helper.agents.fast.review import RECOVERY, review
+from research_helper.agents.fast.search import Search, build_search
 from research_helper.agents.pipeline import ResearchResult
 from research_helper.config import OllamaSettings, load_budget, load_models_config
 from research_helper.controller import LoopGuard
 from research_helper.errors import AgentHaltError
 from research_helper.llm.client import OllamaClient
-from research_helper.sources.arxiv import ArxivSource
-from research_helper.sources.openalex import OpenAlexSource
 
-from .lean_search import FocusedArxiv
-from .review import QualitySearch, Search, review
-
-ROOT = Path("experiments/2026-12-25_fast_v2")
 DEFAULT_PROFILE = "balanced"
-PROFILES = {
-    "lite": ("qwen3:8b", "qwen3:8b"),
-    "balanced": ("qwen3:8b", "gpt-oss:20b"),
-    "quality": ("qwen3.8:27b-q4_K_M", "gpt-oss:20b"),
+OUTPUTS = {
+    "quality": Path("experiments/mac_quality"),
+    "balanced": Path("experiments/fast_balanced"),
 }
 LIMIT = 10 * 3600
 RESERVE = 90  # Worker teardown, writing results and final summary.
@@ -73,13 +70,9 @@ def _settings(profile: str) -> tuple[OllamaSettings, OllamaSettings]:
     cfg = load_models_config()
     writer_tag, verifier_tag = PROFILES[profile]
     writer = cfg.ollama.model_copy(update={"model": writer_tag})
-    if writer_tag == verifier_tag:
-        # Keep identical context and thinking settings to reuse the loaded model.
-        judge = writer
-    elif cfg.ollama_verifier is not None:
-        judge = cfg.ollama_verifier.model_copy(update={"model": verifier_tag})
-    else:
+    if cfg.ollama_verifier is None:
         raise SystemExit(f"{profile} requires ollama_verifier in configs/models.yaml")
+    judge = cfg.ollama_verifier.model_copy(update={"model": verifier_tag})
     if not all(
         s.base_url in ("http://localhost:11434", "http://127.0.0.1:11434") for s in (writer, judge)
     ):
@@ -122,11 +115,7 @@ def worker(
     inbox: Connection, outbox: Connection, writer: OllamaSettings, judge: OllamaSettings
 ) -> None:
     """Keep clients and search cache warm. Only the parent writes results."""
-    search = (
-        QualitySearch([OpenAlexSource(), FocusedArxiv()])
-        if (writer.model, judge.model) == PROFILES["quality"]
-        else Search([OpenAlexSource(), ArxivSource()])
-    )
+    search = build_search(quality=(writer.model, judge.model) == PROFILES["quality"])
     _serve(inbox, outbox, writer, judge, search)
 
 
@@ -140,13 +129,26 @@ def _serve(
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
     logging.getLogger("httpx").setLevel(logging.WARNING)
     # Both roles are restricted to localhost. Do not send local prompts through a proxy.
-    local = httpx.Client(base_url=writer.base_url, trust_env=False)
-    generator = OllamaClient(writer, http=local)
-    verifier = (
-        generator
-        if writer == judge
-        else OllamaClient(judge, http=httpx.Client(base_url=judge.base_url, trust_env=False))
-    )
+    with (
+        httpx.Client(base_url=writer.base_url, trust_env=False) as local,
+        httpx.Client(base_url=judge.base_url, trust_env=False) as verifier_http,
+    ):
+        _answer_questions(
+            inbox,
+            outbox,
+            search,
+            OllamaClient(writer, http=local),
+            OllamaClient(judge, http=verifier_http),
+        )
+
+
+def _answer_questions(
+    inbox: Connection,
+    outbox: Connection,
+    search: Search,
+    generator: OllamaClient,
+    verifier: OllamaClient,
+) -> None:
     while inbox.poll(None):
         try:
             row, seconds = inbox.recv()
@@ -317,6 +319,22 @@ def batch(
     return len(done)
 
 
+def _revision() -> str:
+    """Save the checked-out revision. The manifest also hashes uncommitted code."""
+    git = shutil.which("git")
+    if not git:
+        return "unknown"
+    try:
+        return subprocess.check_output(  # noqa: S603 - fixed Git arguments, no user input
+            [git, "rev-parse", "HEAD"],
+            text=True,
+            stderr=subprocess.DEVNULL,
+            cwd=Path(__file__).resolve().parent,
+        ).strip()
+    except (OSError, subprocess.CalledProcessError):
+        return "unknown"
+
+
 def manifest(
     root: Path, start: float, writer: OllamaSettings, judge: OllamaSettings, digests: dict[str, str]
 ) -> float:
@@ -327,6 +345,7 @@ def manifest(
         *Path("prompts").rglob("*.md"),
         *Path("experiments/fast").glob("*.py"),
         Path("configs/budgets.yaml"),
+        Path("configs/models.yaml"),
         Path("uv.lock"),
     ]
     previous = yaml.safe_load(path.read_text()) if path.exists() else None
@@ -337,7 +356,7 @@ def manifest(
         "started": previous["started"] if previous else start,
         "budget": "ui",
         "limit_seconds": LIMIT,
-        "base_commit": "7c1c868",
+        "base_commit": _revision(),
         "external_baselines": [],
         "files": FILES,
         "generator": writer.model_dump(),
@@ -353,15 +372,64 @@ def manifest(
     return float(data["started"]) + LIMIT
 
 
+def _show_status(raw: Path, rows: dict[str, Question]) -> None:
+    """Report completed checkpoints without opening a connection to Ollama."""
+    done = completed(raw, rows)
+    cited = clarifications = recovery = 0
+    times = []
+    for key in done:
+        report = json.loads((raw / f"{key}.json").read_text())["after"]
+        cited += bool(report["cited_claim_ids"])
+        clarifications += report["report_markdown"].startswith(
+            ("## Уточнение\n", "## Clarification\n")
+        )
+        recovery += any(t["step"] == "fast_recovery" for t in report.get("traces", []))
+        times.append(float(report.get("seconds", 0)))
+    if times:
+        p95 = (
+            statistics.quantiles(times, n=100, method="inclusive")[94]
+            if len(times) > 1
+            else times[0]
+        )
+        logging.info(
+            "Completed reviews: mean %.1fs · median %.1fs · p95 %.1fs · "
+            "recovery %d · clarification %d",
+            statistics.mean(times),
+            statistics.median(times),
+            p95,
+            recovery,
+            clarifications,
+        )
+    logging.info(
+        "Total %d/%d · with citations %d · without citations %d",
+        len(done),
+        len(rows),
+        cited,
+        len(done) - cited,
+    )
+    for name in FILES:
+        logging.info(
+            "%s: %d/%d",
+            name,
+            sum(k.startswith(name) for k in done),
+            sum(k.startswith(name) for k in rows),
+        )
+
+
 def main() -> None:
     wall = time.time()
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(prog="python -m experiments.fast", description=__doc__)
     mode = parser.add_mutually_exclusive_group(required=True)
-    mode.add_argument("--question")
-    mode.add_argument("--batch", action="store_true")
-    mode.add_argument("--status", action="store_true")
-    parser.add_argument("--inputs", type=Path, default=Path.home() / "Downloads")
-    parser.add_argument("--output", type=Path)
+    mode.add_argument("--question", help="Review one question without writing batch files")
+    mode.add_argument("--batch", action="store_true", help="Start or resume all three sets")
+    mode.add_argument("--status", action="store_true", help="Read checkpoints offline")
+    parser.add_argument(
+        "--inputs",
+        type=Path,
+        default=Path.home() / "Downloads",
+        help="Directory with the three YAML files",
+    )
+    parser.add_argument("--output", type=Path, help="Override the profile output directory")
     parser.add_argument(
         "--profile",
         choices=tuple(PROFILES),
@@ -373,13 +441,9 @@ def main() -> None:
     logging.getLogger("httpx").setLevel(logging.WARNING)
     logging.info("Fast %s · generator %s · verifier %s", args.profile, *PROFILES[args.profile])
     if args.output is None:
-        args.output = (
-            ROOT.parent / "mac_quality"
-            if args.profile == "quality"
-            else ROOT.parent / f"{ROOT.name}_{args.profile}"
-        )
+        args.output = OUTPUTS[args.profile]
     if args.batch and (args.output / "lean.json").exists():
-        raise SystemExit("Use experiments.fast.lean for this output.")
+        raise SystemExit("Archived Lean run. Choose a new --output directory.")
     if args.batch and (args.output / "continuation.json").exists():
         raise SystemExit("Use experiments.fast.continuation for this output.")
     if args.question is None:
@@ -387,46 +451,7 @@ def main() -> None:
     rows = {} if args.question is not None else inputs(args.inputs)
     raw = args.output / "raw"
     if args.status:
-        done = completed(raw, rows)
-        cited = clarifications = recovery = 0
-        times = []
-        for key in done:
-            report = json.loads((raw / f"{key}.json").read_text())["after"]
-            cited += bool(report["cited_claim_ids"])
-            clarifications += report["report_markdown"].startswith(
-                ("## Уточнение\n", "## Clarification\n")
-            )
-            recovery += any(t["step"] == "fast_recovery" for t in report.get("traces", []))
-            times.append(float(report.get("seconds", 0)))
-        if times:
-            p95 = (
-                statistics.quantiles(times, n=100, method="inclusive")[94]
-                if len(times) > 1
-                else times[0]
-            )
-            logging.info(
-                "Completed reviews: mean %.1fs · median %.1fs · p95 %.1fs · "
-                "recovery %d · clarification %d",
-                statistics.mean(times),
-                statistics.median(times),
-                p95,
-                recovery,
-                clarifications,
-            )
-        logging.info(
-            "Total %d/%d · with citations %d · without citations %d",
-            len(done),
-            len(rows),
-            cited,
-            len(done) - cited,
-        )
-        for name in FILES:
-            logging.info(
-                "%s: %d/%d",
-                name,
-                sum(k.startswith(name) for k in done),
-                sum(k.startswith(name) for k in rows),
-            )
+        _show_status(raw, rows)
         return
     writer, judge, digests = models(args.profile)
     session = Session(writer, judge)

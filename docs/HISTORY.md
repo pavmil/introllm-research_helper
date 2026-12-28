@@ -9,6 +9,8 @@
 
 ## Где мы сейчас
 
+- 28.12.2026 · [T-0033](tasks/0033-submission.md) · Для сдачи используются веб-приложение SciStorm и два профиля, Quality и Balanced. Добавлены [руководство пользователя](USER_GUIDE.md), [запуск для разработчика](INSTALL.md) и [результаты эксперимента](../README.md#результаты-эксперимента). Описания ранних этапов ниже сохранены для истории.
+
 - 28.12.2026 · [T-0030](tasks/0030-compose-providers.md) · Веб-приложение и три источника запускаются одной командой Docker Compose. [ADR-0024](adr/0024-compose-providers.md).
 
 - 28.12.2026 · [T-0029](tasks/0029-openrouter-providers.md) · Добавлен прямой режим OpenRouter с тремя внешними системами для Fast Quality. [ADR-0023](adr/0023-openrouter-providers.md).

@@ -11,7 +11,7 @@ import pytest
 import respx
 from fastapi.testclient import TestClient
 
-from research_helper.agents.fast.review import FocusedArxiv
+from research_helper.agents.fast.search import FocusedArxiv
 from research_helper.errors import ConfigError
 from research_helper.schemas.ledger import Paper
 from research_helper.sources import FoundPaper, OpenAlexSource
@@ -142,6 +142,8 @@ def test_web_remote_providers_use_fast_quality_and_limit_papers(
     with TestClient(app.create_app()) as client:
         config = client.get("/api/config").json()
         page = client.get("/").text
+        assert 'id="profile" disabled' in page
+        assert "qwen3:8b" not in page
         for name in PROVIDERS:
             assert f'value="{name}" checked' in page
         assert config["model"] == MODEL

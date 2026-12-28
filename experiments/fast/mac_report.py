@@ -11,7 +11,7 @@ from zipfile import ZIP_DEFLATED, ZipFile
 
 from . import runner
 
-OUTPUT = Path("experiments/mac_quality")
+OUTPUT = runner.OUTPUTS["quality"]
 
 
 def _line(label: str, data: list[runner.Record], stage: str) -> str:

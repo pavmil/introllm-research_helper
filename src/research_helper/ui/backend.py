@@ -10,7 +10,9 @@ from pathlib import Path
 import httpx
 from pydantic import Field
 
-from research_helper.agents.fast.review import RECOVERY, FocusedArxiv, QualitySearch, review
+from research_helper.agents.fast.profiles import BALANCED_MODEL
+from research_helper.agents.fast.review import RECOVERY, review
+from research_helper.agents.fast.search import build_search
 from research_helper.agents.pipeline import (
     ProgressFn,
     ResearchResult,
@@ -75,7 +77,7 @@ def backend_from_config(config: ModelsConfig, budget: Budget, history: TraceHist
 def web_backend_from_config(
     config: ModelsConfig, budget: Budget, history: TraceHistory
 ) -> UIBackend:
-    """Use Fast Quality for the research form, including external evidence."""
+    """Use the shared review engine, defaulting to Quality on the web."""
     return _build_backend(config, budget, history, web=True)
 
 
@@ -110,7 +112,7 @@ def _build_backend(
                 else writer
             )
             if web:
-                search = QualitySearch([OpenAlexSource(), FocusedArxiv()])
+                search = build_search(quality=llm_settings.model != BALANCED_MODEL)
                 search.settings = search.settings.model_copy(
                     update={"max_papers": settings.max_papers, "providers": settings.providers}
                 )
